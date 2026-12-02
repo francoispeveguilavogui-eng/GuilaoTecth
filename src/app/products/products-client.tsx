@@ -1,0 +1,107 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+
+type Category = { id: string; name: string };
+type Product = { id: string; sku: string; barcode: string | null; name: string; unit: string; purchasePrice: string; sellingPrice: string; minimumStock: string; category: Category | null; stockQuantity: number };
+type Batch = { id: string; batchNumber: string; expiryDate: string | null; quantity: string; purchaseCost: string; product: { id: string; name: string; sku: string } };
+
+const blankProduct = { sku: "", name: "", barcode: "", categoryId: "", unit: "boîte", purchasePrice: "", sellingPrice: "", minimumStock: "5" };
+
+export default function ProductsClient() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [form, setForm] = useState(blankProduct);
+  const [batchForm, setBatchForm] = useState({ productId: "", batchNumber: "", expiryDate: "", quantity: "", purchaseCost: "" });
+  const [categoryName, setCategoryName] = useState("");
+  const [search, setSearch] = useState("");
+  const [tab, setTab] = useState<"products" | "batches">("products");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function load() {
+    const [p, c, b] = await Promise.all([
+      fetch("/api/products?limit=100").then(r => r.json()),
+      fetch("/api/categories").then(r => r.json()),
+      fetch("/api/stock/batches").then(r => r.json()),
+    ]);
+    setProducts(p.items || []);
+    setCategories(Array.isArray(c) ? c : []);
+    setBatches(Array.isArray(b) ? b : []);
+    if (!batchForm.productId && p.items?.[0]) setBatchForm(v => ({ ...v, productId: p.items[0].id }));
+  }
+
+  useEffect(() => { load().catch(() => setMessage("Impossible de charger le catalogue.")); }, []);
+
+  const filtered = useMemo(() => products.filter(p => [p.name, p.sku, p.barcode || ""].some(v => v.toLowerCase().includes(search.toLowerCase()))), [products, search]);
+  const money = (v: string | number) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+
+  async function submitProduct(event: React.FormEvent) {
+    event.preventDefault(); setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/products", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, purchasePrice: Number(form.purchasePrice), sellingPrice: Number(form.sellingPrice), minimumStock: Number(form.minimumStock) }) });
+      const data = await response.json();
+      if (!response.ok) { setMessage(data.error || "Création impossible."); return; }
+      setForm(blankProduct); setMessage("Produit créé. Ajoutez maintenant son lot initial pour alimenter le stock."); await load();
+      setBatchForm(v => ({ ...v, productId: data.id }));
+      setTab("batches");
+    } catch { setMessage("Erreur réseau."); } finally { setBusy(false); }
+  }
+
+  async function submitCategory() {
+    if (!categoryName.trim()) return;
+    const response = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: categoryName }) });
+    const data = await response.json();
+    if (!response.ok) { setMessage(data.error || "Création catégorie impossible."); return; }
+    setCategoryName(""); setCategories(v => [...v, data].sort((a,b) => a.name.localeCompare(b.name)));
+    setForm(v => ({ ...v, categoryId: data.id }));
+  }
+
+  async function submitBatch(event: React.FormEvent) {
+    event.preventDefault(); setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/stock/batches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...batchForm, quantity: Number(batchForm.quantity), purchaseCost: Number(batchForm.purchaseCost), expiryDate: batchForm.expiryDate || null }) });
+      const data = await response.json();
+      if (!response.ok) { setMessage(data.error || "Lot impossible à enregistrer."); return; }
+      setBatchForm(v => ({ ...v, batchNumber: "", expiryDate: "", quantity: "", purchaseCost: "" }));
+      setMessage("Lot ajouté au stock."); await load();
+    } catch { setMessage("Erreur réseau."); } finally { setBusy(false); }
+  }
+
+  return <div className="module-page">
+    <div className="module-heading"><div><p className="eyebrow">CATALOGUE & INVENTAIRE</p><h1>Produits & stock</h1><p className="subtitle">Catalogue, quantités par lot et dates de péremption.</p></div><Link className="button primary" href="/pos">＋ Ouvrir le point de vente</Link></div>
+    {message && <div className="module-message" role="status">{message}</div>}
+    <div className="module-tabs"><button className={tab === "products" ? "selected" : ""} onClick={() => setTab("products")}>Catalogue ({products.length})</button><button className={tab === "batches" ? "selected" : ""} onClick={() => setTab("batches")}>Lots & péremptions ({batches.length})</button></div>
+    {tab === "products" ? <div className="module-grid">
+      <section className="panel module-form"><div className="panel-heading"><div><h2>Nouveau produit</h2><p>Créer une fiche catalogue</p></div></div>
+        <form onSubmit={submitProduct} className="form-grid">
+          <label>SKU / Référence<input required maxLength={64} value={form.sku} onChange={e => setForm(v => ({ ...v, sku: e.target.value }))}/></label>
+          <label>Nom du produit<input required maxLength={160} value={form.name} onChange={e => setForm(v => ({ ...v, name: e.target.value }))}/></label>
+          <label>Code-barres<input value={form.barcode} onChange={e => setForm(v => ({ ...v, barcode: e.target.value }))}/></label>
+          <label>Catégorie<select value={form.categoryId} onChange={e => setForm(v => ({ ...v, categoryId: e.target.value }))}><option value="">Sans catégorie</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label>Prix d’achat<input type="number" min="0" step="0.01" required value={form.purchasePrice} onChange={e => setForm(v => ({ ...v, purchasePrice: e.target.value }))}/></label>
+          <label>Prix de vente<input type="number" min="0" step="0.01" required value={form.sellingPrice} onChange={e => setForm(v => ({ ...v, sellingPrice: e.target.value }))}/></label>
+          <label>Stock d’alerte<input type="number" min="0" step="0.001" value={form.minimumStock} onChange={e => setForm(v => ({ ...v, minimumStock: e.target.value }))}/></label>
+          <label>Unité<input value={form.unit} onChange={e => setForm(v => ({ ...v, unit: e.target.value }))}/></label>
+          <button className="button primary form-submit" disabled={busy}>{busy ? "Enregistrement…" : "Créer le produit"}</button>
+        </form>
+        <div className="category-inline"><input placeholder="Nouvelle catégorie" value={categoryName} onChange={e => setCategoryName(e.target.value)}/><button className="button secondary" type="button" onClick={submitCategory}>＋ Catégorie</button></div>
+      </section>
+      <section className="panel module-table"><div className="panel-heading"><div><h2>Catalogue</h2><p>{products.length} produit(s) chargés</p></div></div><input className="table-search" placeholder="Rechercher nom, SKU, code-barres…" value={search} onChange={e => setSearch(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>SKU</th><th>STOCK</th><th>ACHAT</th><th>VENTE</th></tr></thead><tbody>{filtered.map(p => <tr key={p.id}><td><b>{p.name}</b><small className="table-sub">{p.category?.name || "Sans catégorie"}</small></td><td>{p.sku}</td><td><span className={p.stockQuantity <= Number(p.minimumStock) ? "stock-low" : ""}>{p.stockQuantity} {p.unit}</span></td><td>{money(p.purchasePrice)}</td><td>{money(p.sellingPrice)}</td></tr>)}</tbody></table>{!filtered.length && <p className="empty-state">Aucun produit trouvé.</p>}</div></section>
+    </div> : <div className="module-grid">
+      <section className="panel module-form"><div className="panel-heading"><div><h2>Entrée de stock</h2><p>Créer un lot et renseigner sa péremption</p></div></div>
+        <form onSubmit={submitBatch} className="form-grid">
+          <label className="full-field">Produit<select required value={batchForm.productId} onChange={e => setBatchForm(v => ({ ...v, productId: e.target.value }))}><option value="">Sélectionner…</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} — {p.sku}</option>)}</select></label>
+          <label>N° de lot<input required value={batchForm.batchNumber} onChange={e => setBatchForm(v => ({ ...v, batchNumber: e.target.value }))}/></label>
+          <label>Date péremption<input type="date" value={batchForm.expiryDate} onChange={e => setBatchForm(v => ({ ...v, expiryDate: e.target.value }))}/></label>
+          <label>Quantité<input type="number" required min="0.001" step="0.001" value={batchForm.quantity} onChange={e => setBatchForm(v => ({ ...v, quantity: e.target.value }))}/></label>
+          <label>Coût unitaire<input type="number" required min="0" step="0.01" value={batchForm.purchaseCost} onChange={e => setBatchForm(v => ({ ...v, purchaseCost: e.target.value }))}/></label>
+          <button className="button primary form-submit" disabled={busy || !products.length}>{busy ? "Enregistrement…" : "Ajouter au stock"}</button>
+        </form>
+      </section>
+      <section className="panel module-table"><div className="panel-heading"><div><h2>Lots en stock</h2><p>Suivi par lot et péremption</p></div></div><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>LOT</th><th>EXPIRATION</th><th>QUANTITÉ</th><th>COÛT</th></tr></thead><tbody>{batches.map(b => <tr key={b.id}><td><b>{b.product.name}</b><small className="table-sub">{b.product.sku}</small></td><td>{b.batchNumber}</td><td>{b.expiryDate ? new Date(b.expiryDate).toLocaleDateString("fr-FR") : "Non renseignée"}</td><td>{Number(b.quantity)}</td><td>{money(b.purchaseCost)}</td></tr>)}</tbody></table></div></section>
+    </div>}
+  </div>;
+}
