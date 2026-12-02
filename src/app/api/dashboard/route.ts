@@ -18,12 +18,26 @@ export async function GET() {
   expiryLimit.setDate(expiryLimit.getDate() + 30);
   const trendStart = new Date(start);
   trendStart.setDate(trendStart.getDate() - 6);
+  // Dashboard stock must reflect sellable inventory, not expired lots.
+  const sellableFrom = new Date(start);
 
   const [salesToday, totalToday, productCount, products, expiringBatches, latestSales, trendSales] = await Promise.all([
     prisma.sale.count({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } } }),
     prisma.sale.aggregate({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, _sum: { total: true } }),
     prisma.product.count({ where: { status: "ACTIVE" } }),
-    prisma.product.findMany({ where: { status: "ACTIVE" }, select: { id: true, name: true, sku: true, minimumStock: true, batches: { select: { quantity: true } } } }),
+    prisma.product.findMany({
+      where: { status: "ACTIVE" },
+      select: {
+        id: true, name: true, sku: true, minimumStock: true,
+        batches: {
+          where: {
+            quantity: { gt: 0 },
+            OR: [{ expiryDate: null }, { expiryDate: { gte: sellableFrom } }],
+          },
+          select: { quantity: true },
+        },
+      },
+    }),
     prisma.productBatch.count({ where: { quantity: { gt: 0 }, expiryDate: { gte: start, lt: expiryLimit } } }),
     prisma.sale.findMany({
       where: { status: "COMPLETED" }, take: 5, orderBy: { createdAt: "desc" },
