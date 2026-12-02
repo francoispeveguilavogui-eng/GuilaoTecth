@@ -73,7 +73,8 @@ export async function POST(request: Request) {
   const sellingPrice = body.sellingPrice;
   const minimumStock = body.minimumStock ?? 0;
 
-  if (!sku || !name || !positiveOrZero(purchasePrice) || !positiveOrZero(sellingPrice) || !positiveOrZero(minimumStock)) {
+  if (!sku || !name || !positiveOrZero(purchasePrice) || !positiveOrZero(sellingPrice) || !positiveOrZero(minimumStock) ||
+      Math.abs((minimumStock as number) * 1000 - Math.round((minimumStock as number) * 1000)) > 0.000001) {
     return NextResponse.json({ error: "SKU, nom et prix valides sont obligatoires." }, { status: 400 });
   }
   if (categoryId && !(await prisma.category.findUnique({ where: { id: categoryId } }))) {
@@ -142,6 +143,9 @@ export async function PATCH(request: Request) {
       if (typeof body[key] !== "number" || !Number.isFinite(body[key]) || body[key] < 0) return NextResponse.json({error:`Valeur invalide : ${key}.`},{status:400});
       data[key] = new Prisma.Decimal(body[key]);
     }
+  }
+  if (body.minimumStock !== undefined && Math.abs((body.minimumStock as number) * 1000 - Math.round((body.minimumStock as number) * 1000)) > 0.000001) {
+    return NextResponse.json({ error: "Le seuil de stock doit respecter au maximum 3 décimales." }, { status: 400 });
   }
   if (body.purchasePrice !== undefined || body.sellingPrice !== undefined) {
     const settings = await prisma.appSettings.findUnique({ where: { id: "main" }, select: { currencyDigits: true } });
