@@ -66,12 +66,20 @@ export async function PATCH(request: Request) {
   if (userId === access.userId && body.isActive === false) {
     return NextResponse.json({ error: "Vous ne pouvez pas désactiver votre propre compte." }, { status: 400 });
   }
+  if (body.role !== undefined) {
+    const allowedRoles = access.role === "OWNER" ? [...staffRoles, "OWNER"] : staffRoles;
+    if (typeof body.role !== "string" || !allowedRoles.includes(body.role as AppRole)) {
+      return NextResponse.json({ error: "Rôle invalide ou non autorisé." }, { status: 403 });
+    }
+  }
   try {
     const updated = await prisma.$transaction(async tx => {
       const target = await tx.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
       if (!target) throw new Error("USER_NOT_FOUND");
       // Only an OWNER may modify another OWNER, including activation state.
       if (target.role === "OWNER" && access.role !== "OWNER") throw new Error("OWNER_PROTECTED");
+      // Defense in depth: an ADMIN must never promote a staff account to OWNER.
+      if (body.role === "OWNER" && access.role !== "OWNER") throw new Error("OWNER_ROLE_FORBIDDEN");
       const removesOwner = target.role === "OWNER" &&
         (body.isActive === false || (typeof body.role === "string" && body.role !== "OWNER"));
       if (removesOwner && target.isActive) {
@@ -103,7 +111,7 @@ export async function PATCH(request: Request) {
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     if (code === "USER_NOT_FOUND") return NextResponse.json({ error: "Utilisateur introuvable." }, { status: 404 });
-    if (code === "OWNER_PROTECTED") return NextResponse.json({ error: "Seul un propriétaire peut modifier un compte OWNER." }, { status: 403 });
+    if (code === "OWNER_PROTECTED" || code === "OWNER_ROLE_FORBIDDEN") return NextResponse.json({ error: "Seul un propriétaire peut gérer les comptes OWNER." }, { status: 403 });
     if (code === "LAST_ACTIVE_OWNER") return NextResponse.json({ error: "Impossible de retirer le dernier propriétaire actif." }, { status: 409 });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
       return NextResponse.json({ error: "Modification simultanée des comptes. Réessayez." }, { status: 409 });
