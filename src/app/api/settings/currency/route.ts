@@ -57,13 +57,14 @@ export async function PATCH(request: Request) {
     // store currency after financial records exist would silently reinterpret
     // inventory prices, so lock the denomination until a reviewed conversion
     // workflow is implemented.
-    const [saleCount, purchaseCount] = await Promise.all([
+    const [productCount, saleCount, purchaseCount] = await Promise.all([
+      prisma.product.count(),
       prisma.sale.count(),
       prisma.purchase.count(),
     ]);
-    if (saleCount > 0 || purchaseCount > 0) {
+    if (productCount > 0 || saleCount > 0 || purchaseCount > 0) {
       return NextResponse.json({
-        error: "La monnaie est verrouillée après la première vente ou réception d’achat. Une conversion contrôlée sera nécessaire pour la changer.",
+        error: "La monnaie est verrouillée après la création du catalogue ou d’une opération financière, car les prix existants ne sont pas convertis automatiquement.",
       }, { status: 409 });
     }
   }
