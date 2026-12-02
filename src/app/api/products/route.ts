@@ -10,6 +10,11 @@ function positiveOrZero(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
+function matchesCurrencyPrecision(value: number, digits: number): boolean {
+  const factor = 10 ** digits;
+  return Math.abs(value * factor - Math.round(value * factor)) < 0.000001;
+}
+
 export async function GET(request: Request) {
   const access = await requireRole(staff);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
@@ -78,8 +83,12 @@ export async function POST(request: Request) {
   try {
     const product = await prisma.$transaction(async tx => {
       // Serialize first-product creation with denomination changes.
-      const settingsLock = await tx.$queryRaw<Array<{ id: string }>>`UPDATE "AppSettings" SET "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = 'main' RETURNING "id"`;
+      const settingsLock = await tx.$queryRaw<Array<{ id: string; currencyDigits: number }>>`UPDATE "AppSettings" SET "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = 'main' RETURNING "id", "currencyDigits"`;
       if (!settingsLock.length) throw new Error("APP_SETTINGS_MISSING");
+      const digits = settingsLock[0].currencyDigits;
+      if (!matchesCurrencyPrecision(purchasePrice as number, digits) || !matchesCurrencyPrecision(sellingPrice as number, digits)) {
+        throw new Error("PRODUCT_PRICE_PRECISION");
+      }
       const created = await tx.product.create({
         data: {
           sku, name, barcode: barcode || null, categoryId, unit: unit || "unit",
@@ -94,6 +103,9 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(product, { status: 201 });
   } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code === "APP_SETTINGS_MISSING") return NextResponse.json({ error: "Paramètres de monnaie indisponibles." }, { status: 503 });
+    if (code === "PRODUCT_PRICE_PRECISION") return NextResponse.json({ error: "Les prix doivent respecter la précision de la monnaie configurée." }, { status: 400 });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ error: "SKU ou code-barres déjà utilisé." }, { status: 409 });
     }
@@ -129,6 +141,14 @@ export async function PATCH(request: Request) {
     if (body[key] !== undefined) {
       if (typeof body[key] !== "number" || !Number.isFinite(body[key]) || body[key] < 0) return NextResponse.json({error:`Valeur invalide : ${key}.`},{status:400});
       data[key] = new Prisma.Decimal(body[key]);
+    }
+  }
+  if (body.purchasePrice !== undefined || body.sellingPrice !== undefined) {
+    const settings = await prisma.appSettings.findUnique({ where: { id: "main" }, select: { currencyDigits: true } });
+    if (!settings) return NextResponse.json({ error: "Paramètres de monnaie indisponibles." }, { status: 503 });
+    if ((body.purchasePrice !== undefined && !matchesCurrencyPrecision(body.purchasePrice as number, settings.currencyDigits)) ||
+        (body.sellingPrice !== undefined && !matchesCurrencyPrecision(body.sellingPrice as number, settings.currencyDigits))) {
+      return NextResponse.json({ error: "Les prix doivent respecter la précision de la monnaie configurée." }, { status: 400 });
     }
   }
   if (body.unit !== undefined) {
