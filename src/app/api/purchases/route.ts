@@ -44,6 +44,9 @@ export async function POST(request:Request) {
       if(!settings)throw new Error("APP_SETTINGS_MISSING");
       const currencyDigits=settings.currencyDigits;
       const currencyFactor=10**currencyDigits;
+      if (items.some(item => Math.abs((item.unitCost as number) * currencyFactor - Math.round((item.unitCost as number) * currencyFactor)) > 0.000001)) {
+        throw new Error("PURCHASE_COST_PRECISION");
+      }
       const lineData=items.map(item=>({
         productId:item.productId as string,quantity:item.quantity as number,unitCost:item.unitCost as number,
         batchNumber:(item.batchNumber as string).trim().slice(0,80),
@@ -82,7 +85,7 @@ export async function POST(request:Request) {
     return NextResponse.json(purchase,{status:201});
   }catch(error){
     const code=error instanceof Error?error.message:"";
-    const errors:Record<string,[number,string]>={SUPPLIER_NOT_FOUND:[404,"Fournisseur introuvable."],PRODUCT_NOT_FOUND:[404,"Produit actif introuvable."],APP_SETTINGS_MISSING:[503,"Paramètres de monnaie indisponibles."],BATCH_EXPIRY_MISMATCH:[409,"La date de péremption ne correspond pas au lot déjà enregistré."]};
+    const errors:Record<string,[number,string]>={SUPPLIER_NOT_FOUND:[404,"Fournisseur introuvable."],PRODUCT_NOT_FOUND:[404,"Produit actif introuvable."],APP_SETTINGS_MISSING:[503,"Paramètres de monnaie indisponibles."],PURCHASE_COST_PRECISION:[400,"Les coûts d’achat doivent respecter la précision de la monnaie configurée."],BATCH_EXPIRY_MISMATCH:[409,"La date de péremption ne correspond pas au lot déjà enregistré."]};
     if(errors[code])return NextResponse.json({error:errors[code][1]},{status:errors[code][0]});
     if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==="P2034")return NextResponse.json({error:"Conflit simultané de stock. Réessayez."},{status:409});
     throw error;
