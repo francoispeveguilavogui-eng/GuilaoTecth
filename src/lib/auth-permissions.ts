@@ -30,7 +30,9 @@ const owner = ac.newRole({
 });
 
 const adminRole = ac.newRole({
-  ...adminAc.statements,
+  // Administrators may create staff through the guarded application API,
+  // but must not use Better Auth's direct set-role/ban/delete endpoints.
+  user: ["create"],
   pharmacy: [
     "settings:read",
     "settings:update",
