@@ -52,6 +52,12 @@ export async function POST(request: Request) {
       (expiryDate && Number.isNaN(expiryDate.getTime()))) {
     return NextResponse.json({ error: "Produit, lot, quantité et coût valides sont requis." }, { status: 400 });
   }
+  const settings = await prisma.appSettings.findUnique({ where: { id: "main" }, select: { currencyDigits: true } });
+  if (!settings) return NextResponse.json({ error: "Paramètres de monnaie indisponibles." }, { status: 503 });
+  const factor = 10 ** settings.currencyDigits;
+  if (Math.abs(purchaseCost * factor - Math.round(purchaseCost * factor)) > 0.000001) {
+    return NextResponse.json({ error: "Le coût d’achat doit respecter la précision de la monnaie configurée." }, { status: 400 });
+  }
   const product = await prisma.product.findUnique({ where: { id: productId } });
   if (!product || product.status !== "ACTIVE") return NextResponse.json({ error: "Produit actif introuvable." }, { status: 404 });
   try {
