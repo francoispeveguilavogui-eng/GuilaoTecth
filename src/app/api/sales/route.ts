@@ -41,6 +41,11 @@ export async function POST(request: Request) {
   if (typeof paymentMethod !== "string" || !methods.includes(paymentMethod as PaymentMethod)) {
     return NextResponse.json({ error: "Mode de paiement invalide." }, { status: 400 });
   }
+  if (paymentMethod === PaymentMethod.CREDIT || paymentMethod === PaymentMethod.INSURANCE) {
+    return NextResponse.json({
+      error: "Le crédit client et la prise en charge assurance nécessitent un module de suivi des créances, pas encore activé. Choisissez un paiement encaissé.",
+    }, { status: 400 });
+  }
   const discount = body.discount ?? 0;
   if (typeof discount !== "number" || !Number.isFinite(discount) || discount !== 0) {
     return NextResponse.json({ error: "Les remises seront activées après l'ajout des règles de validation et d'audit." }, { status: 400 });
