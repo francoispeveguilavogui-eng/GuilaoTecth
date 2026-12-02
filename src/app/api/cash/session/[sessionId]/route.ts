@@ -24,30 +24,56 @@ export async function PATCH(request: Request, context: { params: Promise<{ sessi
     return NextResponse.json({ error: `Le montant doit respecter ${settings.currencyDigits} décimale(s) pour la monnaie configurée.` }, { status: 400 });
   }
 
-  const session = await prisma.cashSession.findFirst({ where: { id: sessionId, cashierId: access.userId, closedAt: null }, include: { movements: true } });
-  if (!session) return NextResponse.json({ error: "Session ouverte introuvable pour cet utilisateur." }, { status: 404 });
-
-  const movementsNet = session.movements.reduce((sum, movement) => {
-    const amount = Number(movement.amount);
-    if (movement.type === "IN") return sum + amount;
-    if (movement.type === "OUT") return sum - amount;
-    return sum;
-  }, 0);
-  const cashSales = await prisma.sale.aggregate({
-    where: { cashierId: access.userId, paymentMethod: "CASH", status: "COMPLETED", createdAt: { gte: session.openedAt, lte: new Date() } },
-    _sum: { total: true },
-  });
-  const expected = Number((Number(session.openingAmount) + movementsNet + Number(cashSales._sum.total || 0)).toFixed(settings.currencyDigits));
-
-  const closed = await prisma.$transaction(async tx => {
-    const result = await tx.cashSession.updateMany({
-      where: { id: session.id, cashierId: access.userId, closedAt: null },
-      data: { closingAmount: new Prisma.Decimal(closingAmount), closedAt: new Date() },
-    });
-    if (result.count !== 1) throw new Error("CASH_SESSION_ALREADY_CLOSED");
-    await tx.auditLog.create({ data: { actorId: access.userId, action: "CASH_CLOSE", entity: "CashSession", entityId: session.id, details: { expected, counted: closingAmount, difference: closingAmount - expected } } });
-    return tx.cashSession.findUniqueOrThrow({ where: { id: session.id } });
-  });
-
-  return NextResponse.json({ session: closed, expected, counted: closingAmount, difference: Number((closingAmount - expected).toFixed(settings.currencyDigits)) });
+  try {
+    const result = await prisma.$transaction(async tx => {
+      // Lock the drawer row first. Cash sales and cash movements acquire the
+      // same lock, so closure cannot omit a transaction racing with the count.
+      const locked = await tx.$queryRaw<Array<{ id: string; openingAmount: Prisma.Decimal; openedAt: Date }>>`SELECT "id", "openingAmount", "openedAt" FROM "CashSession" WHERE "id" = ${sessionId} AND "cashierId" = ${access.userId} AND "closedAt" IS NULL FOR UPDATE`;
+      if (!locked.length) throw new Error("CASH_SESSION_NOT_OPEN");
+      const drawer = locked[0];
+      const movements = await tx.cashMovement.findMany({ where: { cashSessionId: drawer.id } });
+      const movementsNet = movements.reduce((sum, movement) => {
+        const amount = Number(movement.amount);
+        if (movement.type === "IN") return sum + amount;
+        if (movement.type === "OUT") return sum - amount;
+        return sum;
+      }, 0);
+      const now = new Date();
+      const cashSales = await tx.sale.aggregate({
+        where: {
+          cashierId: access.userId,
+          paymentMethod: "CASH",
+          status: "COMPLETED",
+          createdAt: { gte: drawer.openedAt, lte: now },
+        },
+        _sum: { total: true },
+      });
+      const expected = Number((Number(drawer.openingAmount) + movementsNet + Number(cashSales._sum.total || 0)).toFixed(settings.currencyDigits));
+      const closed = await tx.cashSession.update({
+        where: { id: drawer.id },
+        data: { closingAmount: new Prisma.Decimal(closingAmount), closedAt: now },
+      });
+      const difference = Number((closingAmount - expected).toFixed(settings.currencyDigits));
+      await tx.auditLog.create({
+        data: {
+          actorId: access.userId,
+          action: "CASH_CLOSE",
+          entity: "CashSession",
+          entityId: drawer.id,
+          details: { expected, counted: closingAmount, difference },
+        },
+      });
+      return { session: closed, expected, counted: closingAmount, difference };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 });
+    return NextResponse.json(result);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code === "CASH_SESSION_NOT_OPEN") {
+      return NextResponse.json({ error: "Session ouverte introuvable pour cet utilisateur." }, { status: 404 });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return NextResponse.json({ error: "La caisse a reçu une opération simultanée. Recalculez le montant et réessayez." }, { status: 409 });
+    }
+    throw error;
+  }
 }
