@@ -63,6 +63,9 @@ export async function PATCH(request: Request) {
   if (!userId || (body.role === undefined && body.isActive === undefined)) {
     return NextResponse.json({ error: "Utilisateur et changement requis." }, { status: 400 });
   }
+  if (body.isActive !== undefined && typeof body.isActive !== "boolean") {
+    return NextResponse.json({ error: "État du compte invalide." }, { status: 400 });
+  }
   if (userId === access.userId && body.isActive === false) {
     return NextResponse.json({ error: "Vous ne pouvez pas désactiver votre propre compte." }, { status: 400 });
   }
