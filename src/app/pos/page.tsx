@@ -7,8 +7,9 @@ import PosClient from "./pos-client";
 export default async function PosPage() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { isActive: true, banned: true, banExpires: true } });
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true, isActive: true, banned: true, banExpires: true } });
   const banIsActive = Boolean(user?.banned && (!user.banExpires || user.banExpires.getTime() > Date.now()));
   if (!user || !user.isActive || banIsActive) redirect("/login?error=account-disabled");
+  if (!["OWNER","ADMIN","PHARMACIST","CASHIER"].includes(user.role)) redirect("/");
   return <PosClient />;
 }
