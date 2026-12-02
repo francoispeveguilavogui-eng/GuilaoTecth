@@ -1,0 +1,26 @@
+name: Validate GuilaoTecth
+
+on:
+  push:
+    branches:
+      - "feat/**"
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "postgresql://ci:ci@127.0.0.1:5432/guilaotecth?schema=public"
+      BETTER_AUTH_SECRET: "ci-only-secret-not-for-deployment-000000000000000000000000"
+      BETTER_AUTH_URL: "http://localhost:3000"
+      NEXT_PUBLIC_BETTER_AUTH_URL: "http://localhost:3000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm run prisma:validate
+      - run: npm run build
+      - run: npm run typecheck
