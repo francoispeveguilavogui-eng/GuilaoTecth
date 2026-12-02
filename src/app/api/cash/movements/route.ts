@@ -18,6 +18,12 @@ export async function POST(request: Request) {
   if ((type !== "IN" && type !== "OUT") || typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "Type ou montant de mouvement invalide." }, { status: 400 });
   }
+  const settings = await prisma.appSettings.findUnique({ where: { id: "main" }, select: { currencyDigits: true } });
+  if (!settings) return NextResponse.json({ error: "Paramètres de monnaie indisponibles." }, { status: 503 });
+  const factor = 10 ** settings.currencyDigits;
+  if (Math.abs(amount * factor - Math.round(amount * factor)) > 0.000001) {
+    return NextResponse.json({ error: `Le montant doit respecter ${settings.currencyDigits} décimale(s) pour la monnaie configurée.` }, { status: 400 });
+  }
   const session = await prisma.cashSession.findFirst({ where: { cashierId: access.userId, closedAt: null } });
   if (!session) return NextResponse.json({ error: "Ouvrez d’abord une session de caisse." }, { status: 409 });
 
