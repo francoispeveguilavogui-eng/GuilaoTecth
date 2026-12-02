@@ -17,8 +17,9 @@ export default function CashClient() {
   const [variance, setVariance] = useState<number | null>(null);
 
   async function load() {
-    const response = await fetch("/api/cash/session");
+    const [response,currencyResponse] = await Promise.all([fetch("/api/cash/session"),fetch("/api/settings/currency")]);
     if (!response.ok) throw new Error("Session caisse indisponible");
+    const currency=await currencyResponse.json();setCurrencySymbol(currency.currencySymbol||"FG");
     setSession(await response.json());
   }
   useEffect(() => { load().catch(() => setMessage("Impossible de charger la caisse.")); }, []);
@@ -57,7 +58,7 @@ export default function CashClient() {
     } catch { setMessage("Erreur réseau."); } finally { setBusy(false); }
   }
 
-  const money = (v: string | number) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " FG";
+  const money = (v: string | number) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: ["FG","CFA","FCFA"].includes(currencySymbol) ? 0 : 2 }) + " " + currencySymbol;
   const movementNet = session?.movements.reduce((sum,m) => sum + (m.type === "IN" ? Number(m.amount) : m.type === "OUT" ? -Number(m.amount) : 0),0) ?? 0;
   const cashSales = session?.movements.filter(m => m.type === "SALE").reduce((sum,m) => sum + Number(m.amount),0) ?? 0;
   const expected = session ? Number(session.openingAmount) + movementNet + cashSales : 0;
