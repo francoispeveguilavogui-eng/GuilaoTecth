@@ -16,6 +16,8 @@ export default function ProductsClient() {
   const [form, setForm] = useState(blankProduct);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [batchForm, setBatchForm] = useState({ productId: "", batchNumber: "", expiryDate: "", quantity: "", purchaseCost: "" });
+  const [batchProductQuery, setBatchProductQuery] = useState("");
+  const [batchProducts, setBatchProducts] = useState<Product[]>([]);
   const [categoryName, setCategoryName] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -51,6 +53,20 @@ export default function ProductsClient() {
   useEffect(() => { loadCatalog(page, search).catch(() => setMessage("Impossible de charger le catalogue.")); }, [page, search]);
   useEffect(() => { loadExtras().catch(() => setMessage("Impossible de charger les catégories et les lots.")); }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/products?limit=100&q=${encodeURIComponent(batchProductQuery)}`, { signal: controller.signal });
+        const data = await response.json();
+        if (response.ok) setBatchProducts(data.items || []);
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) setMessage("Recherche produit pour lot indisponible.");
+      }
+    }, 180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [batchProductQuery]);
+
   const filtered = products;
   const money = (v: string | number) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 
@@ -65,6 +81,7 @@ export default function ProductsClient() {
       } else {
         setForm(blankProduct); setMessage("Produit créé. Ajoutez maintenant son lot initial pour alimenter le stock."); await load();
         setBatchForm(v => ({ ...v, productId: data.id }));
+        setBatchProductQuery(data.name);
         setTab("batches");
       }
     } catch { setMessage("Erreur réseau."); } finally { setBusy(false); }
@@ -131,7 +148,7 @@ export default function ProductsClient() {
     </div> : <div className="module-grid">
       <section className="panel module-form"><div className="panel-heading"><div><h2>Entrée de stock</h2><p>Créer un lot et renseigner sa péremption</p></div></div>
         <form onSubmit={submitBatch} className="form-grid">
-          <label className="full-field">Produit<select required value={batchForm.productId} onChange={e => setBatchForm(v => ({ ...v, productId: e.target.value }))}><option value="">Sélectionner…</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} — {p.sku}</option>)}</select></label>
+          <label className="full-field">Rechercher un produit<input placeholder="Nom, SKU ou code-barres" value={batchProductQuery} onChange={e => setBatchProductQuery(e.target.value)}/><select required value={batchForm.productId} onChange={e => setBatchForm(v => ({ ...v, productId: e.target.value }))}><option value="">Sélectionner parmi les résultats…</option>{batchProducts.map(p => <option key={p.id} value={p.id}>{p.name} — {p.sku}</option>)}</select></label>
           <label>N° de lot<input required value={batchForm.batchNumber} onChange={e => setBatchForm(v => ({ ...v, batchNumber: e.target.value }))}/></label>
           <label>Date péremption<input type="date" value={batchForm.expiryDate} onChange={e => setBatchForm(v => ({ ...v, expiryDate: e.target.value }))}/></label>
           <label>Quantité<input type="number" required min="0.001" step="0.001" value={batchForm.quantity} onChange={e => setBatchForm(v => ({ ...v, quantity: e.target.value }))}/></label>
