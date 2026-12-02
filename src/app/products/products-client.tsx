@@ -12,6 +12,8 @@ const blankProduct = { sku: "", name: "", barcode: "", categoryId: "", unit: "bo
 export default function ProductsClient() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [currencySymbol, setCurrencySymbol] = useState("FG");
+  const [currencyDigits, setCurrencyDigits] = useState(0);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [form, setForm] = useState(blankProduct);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -38,12 +40,15 @@ export default function ProductsClient() {
   }
 
   async function loadExtras() {
-    const [c, b] = await Promise.all([
+    const [c, b, currency] = await Promise.all([
       fetch("/api/categories").then(r => r.json()),
       fetch("/api/stock/batches").then(r => r.json()),
+      fetch("/api/settings/currency").then(r => r.json()),
     ]);
     setCategories(Array.isArray(c) ? c : []);
     setBatches(Array.isArray(b) ? b : []);
+    setCurrencySymbol(currency.currencySymbol || "FG");
+    setCurrencyDigits(Number(currency.currencyDigits) || 0);
   }
 
   async function load() {
@@ -68,7 +73,7 @@ export default function ProductsClient() {
   }, [batchProductQuery]);
 
   const filtered = products;
-  const money = (v: string | number) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  const money = (v: string | number) => Number(v).toLocaleString("fr-FR", { minimumFractionDigits: currencyDigits, maximumFractionDigits: currencyDigits }) + " " + currencySymbol;
 
   async function submitProduct(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setMessage("");
@@ -136,8 +141,8 @@ export default function ProductsClient() {
           <label>Nom du produit<input required maxLength={160} value={form.name} onChange={e => setForm(v => ({ ...v, name: e.target.value }))}/></label>
           <label>Code-barres<input value={form.barcode} onChange={e => setForm(v => ({ ...v, barcode: e.target.value }))}/></label>
           <label>Catégorie<select value={form.categoryId} onChange={e => setForm(v => ({ ...v, categoryId: e.target.value }))}><option value="">Sans catégorie</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label>Prix d’achat<input type="number" min="0" step="0.01" required value={form.purchasePrice} onChange={e => setForm(v => ({ ...v, purchasePrice: e.target.value }))}/></label>
-          <label>Prix de vente<input type="number" min="0" step="0.01" required value={form.sellingPrice} onChange={e => setForm(v => ({ ...v, sellingPrice: e.target.value }))}/></label>
+          <label>Prix d’achat ({currencySymbol})<input type="number" min="0" step={currencyDigits === 0 ? "1" : "0.01"} required value={form.purchasePrice} onChange={e => setForm(v => ({ ...v, purchasePrice: e.target.value }))}/></label>
+          <label>Prix de vente ({currencySymbol})<input type="number" min="0" step={currencyDigits === 0 ? "1" : "0.01"} required value={form.sellingPrice} onChange={e => setForm(v => ({ ...v, sellingPrice: e.target.value }))}/></label>
           <label>Stock d’alerte<input type="number" min="0" step="0.001" value={form.minimumStock} onChange={e => setForm(v => ({ ...v, minimumStock: e.target.value }))}/></label>
           <label>Unité<input value={form.unit} onChange={e => setForm(v => ({ ...v, unit: e.target.value }))}/></label>
           <button className="button primary form-submit" disabled={busy}>{busy ? "Enregistrement…" : editingId ? "Enregistrer les modifications" : "Créer le produit"}</button>{editingId && <button className="button secondary form-submit" type="button" onClick={() => { setEditingId(null); setForm(blankProduct); }}>Annuler la modification</button>}
@@ -152,7 +157,7 @@ export default function ProductsClient() {
           <label>N° de lot<input required value={batchForm.batchNumber} onChange={e => setBatchForm(v => ({ ...v, batchNumber: e.target.value }))}/></label>
           <label>Date péremption<input type="date" value={batchForm.expiryDate} onChange={e => setBatchForm(v => ({ ...v, expiryDate: e.target.value }))}/></label>
           <label>Quantité<input type="number" required min="0.001" step="0.001" value={batchForm.quantity} onChange={e => setBatchForm(v => ({ ...v, quantity: e.target.value }))}/></label>
-          <label>Coût unitaire<input type="number" required min="0" step="0.01" value={batchForm.purchaseCost} onChange={e => setBatchForm(v => ({ ...v, purchaseCost: e.target.value }))}/></label>
+          <label>Coût unitaire ({currencySymbol})<input type="number" required min="0" step={currencyDigits === 0 ? "1" : "0.01"} value={batchForm.purchaseCost} onChange={e => setBatchForm(v => ({ ...v, purchaseCost: e.target.value }))}/></label>
           <button className="button primary form-submit" disabled={busy || !products.length}>{busy ? "Enregistrement…" : "Ajouter au stock"}</button>
         </form>
       </section>
