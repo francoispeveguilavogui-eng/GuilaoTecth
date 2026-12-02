@@ -23,7 +23,11 @@ export async function POST(request: Request) {
   const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
   if (!name) return NextResponse.json({ error: "Nom de catégorie requis." }, { status: 400 });
   try {
-    const category = await prisma.category.create({ data: { name } });
+    const category = await prisma.$transaction(async tx => {
+      const created = await tx.category.create({ data: { name } });
+      await tx.auditLog.create({ data: { actorId: access.userId, action: "CREATE", entity: "Category", entityId: created.id, details: { name: created.name } } });
+      return created;
+    });
     return NextResponse.json(category, { status: 201 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
