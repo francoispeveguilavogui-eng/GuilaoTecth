@@ -95,3 +95,55 @@ export async function POST(request: Request) {
     throw error;
   }
 }
+
+export async function PATCH(request: Request) {
+  const access = await requireRole(managers);
+  if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+  let body: Record<string, unknown>;
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: "JSON invalide." }, { status: 400 });
+  }
+  const productId = typeof body.productId === "string" ? body.productId : "";
+  if (!productId) return NextResponse.json({ error: "Identifiant produit requis." }, { status: 400 });
+  const data: Prisma.ProductUpdateInput = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || !body.name.trim()) return NextResponse.json({ error: "Nom invalide." }, { status: 400 });
+    data.name = body.name.trim().slice(0,160);
+  }
+  if (body.sku !== undefined) {
+    if (typeof body.sku !== "string" || !body.sku.trim()) return NextResponse.json({ error: "SKU invalide." }, { status: 400 });
+    data.sku = body.sku.trim().slice(0,64);
+  }
+  if (body.barcode !== undefined) data.barcode = typeof body.barcode === "string" && body.barcode.trim() ? body.barcode.trim().slice(0,64) : null;
+  if (body.categoryId !== undefined) {
+    const categoryId = typeof body.categoryId === "string" && body.categoryId ? body.categoryId : null;
+    if (categoryId && !(await prisma.category.findUnique({where:{id:categoryId}}))) return NextResponse.json({error:"Catégorie inconnue."},{status:400});
+    data.category = categoryId ? {connect:{id:categoryId}} : {disconnect:true};
+  }
+  for (const key of ["purchasePrice","sellingPrice","minimumStock"] as const) {
+    if (body[key] !== undefined) {
+      if (typeof body[key] !== "number" || !Number.isFinite(body[key]) || body[key] < 0) return NextResponse.json({error:`Valeur invalide : ${key}.`},{status:400});
+      data[key] = new Prisma.Decimal(body[key]);
+    }
+  }
+  if (body.unit !== undefined) {
+    if (typeof body.unit !== "string" || !body.unit.trim()) return NextResponse.json({error:"Unité invalide."},{status:400});
+    data.unit = body.unit.trim().slice(0,24);
+  }
+  if (body.status !== undefined) {
+    if (body.status !== "ACTIVE" && body.status !== "INACTIVE") return NextResponse.json({error:"Statut invalide."},{status:400});
+    data.status = body.status as ProductStatus;
+  }
+  try {
+    const product = await prisma.$transaction(async tx => {
+      const updated = await tx.product.update({where:{id:productId},data,include:{category:true}});
+      await tx.auditLog.create({data:{actorId:access.userId,action:body.status==="INACTIVE"?"PRODUCT_DEACTIVATED":"PRODUCT_UPDATED",entity:"Product",entityId:productId,details:{sku:updated.sku,name:updated.name}}});
+      return updated;
+    });
+    return NextResponse.json(product);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return NextResponse.json({error:"SKU ou code-barres déjà utilisé."},{status:409});
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") return NextResponse.json({error:"Produit introuvable."},{status:404});
+    throw error;
+  }
+}
