@@ -18,25 +18,40 @@ export default function ProductsClient() {
   const [batchForm, setBatchForm] = useState({ productId: "", batchNumber: "", expiryDate: "", quantity: "", purchaseCost: "" });
   const [categoryName, setCategoryName] = useState("");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [tab, setTab] = useState<"products" | "batches">("products");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  async function load() {
-    const [p, c, b] = await Promise.all([
-      fetch("/api/products?limit=100").then(r => r.json()),
-      fetch("/api/categories").then(r => r.json()),
-      fetch("/api/stock/batches").then(r => r.json()),
-    ]);
+  async function loadCatalog(requestPage = page, requestSearch = search) {
+    const response = await fetch(`/api/products?limit=25&page=${requestPage}&q=${encodeURIComponent(requestSearch)}`);
+    const p = await response.json();
+    if (!response.ok) throw new Error(p.error || "Catalogue indisponible");
     setProducts(p.items || []);
-    setCategories(Array.isArray(c) ? c : []);
-    setBatches(Array.isArray(b) ? b : []);
+    setPages(Math.max(1, p.pages || 1));
+    setTotal(p.total || 0);
     if (!batchForm.productId && p.items?.[0]) setBatchForm(v => ({ ...v, productId: p.items[0].id }));
   }
 
-  useEffect(() => { load().catch(() => setMessage("Impossible de charger le catalogue.")); }, []);
+  async function loadExtras() {
+    const [c, b] = await Promise.all([
+      fetch("/api/categories").then(r => r.json()),
+      fetch("/api/stock/batches").then(r => r.json()),
+    ]);
+    setCategories(Array.isArray(c) ? c : []);
+    setBatches(Array.isArray(b) ? b : []);
+  }
 
-  const filtered = useMemo(() => products.filter(p => [p.name, p.sku, p.barcode || ""].some(v => v.toLowerCase().includes(search.toLowerCase()))), [products, search]);
+  async function load() {
+    await Promise.all([loadCatalog(), loadExtras()]);
+  }
+
+  useEffect(() => { loadCatalog(page, search).catch(() => setMessage("Impossible de charger le catalogue.")); }, [page, search]);
+  useEffect(() => { loadExtras().catch(() => setMessage("Impossible de charger les catégories et les lots.")); }, []);
+
+  const filtered = products;
   const money = (v: string | number) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 
   async function submitProduct(event: React.FormEvent) {
@@ -112,7 +127,7 @@ export default function ProductsClient() {
         </form>
         <div className="category-inline"><input placeholder="Nouvelle catégorie" value={categoryName} onChange={e => setCategoryName(e.target.value)}/><button className="button secondary" type="button" onClick={submitCategory}>＋ Catégorie</button></div>
       </section>
-      <section className="panel module-table"><div className="panel-heading"><div><h2>Catalogue</h2><p>{products.length} produit(s) chargés</p></div></div><input className="table-search" placeholder="Rechercher nom, SKU, code-barres…" value={search} onChange={e => setSearch(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>SKU</th><th>STOCK</th><th>ACHAT</th><th>VENTE</th><th>ACTIONS</th></tr></thead><tbody>{filtered.map(p => <tr key={p.id}><td><b>{p.name}</b><small className="table-sub">{p.category?.name || "Sans catégorie"}</small></td><td>{p.sku}</td><td><span className={p.stockQuantity <= Number(p.minimumStock) ? "stock-low" : ""}>{p.stockQuantity} {p.unit}</span></td><td>{money(p.purchasePrice)}</td><td>{money(p.sellingPrice)}</td><td><div className="product-actions"><button className="button secondary" onClick={() => startEdit(p)}>Modifier</button><button className="button secondary" disabled={busy} onClick={() => deactivate(p)}>Désactiver</button></div></td></tr>)}</tbody></table>{!filtered.length && <p className="empty-state">Aucun produit trouvé.</p>}</div></section>
+      <section className="panel module-table"><div className="panel-heading"><div><h2>Catalogue</h2><p>{total} produit(s) · page {page}/{pages}</p></div></div><input className="table-search" placeholder="Rechercher nom, SKU, code-barres…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}/><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>SKU</th><th>STOCK</th><th>ACHAT</th><th>VENTE</th><th>ACTIONS</th></tr></thead><tbody>{filtered.map(p => <tr key={p.id}><td><b>{p.name}</b><small className="table-sub">{p.category?.name || "Sans catégorie"}</small></td><td>{p.sku}</td><td><span className={p.stockQuantity <= Number(p.minimumStock) ? "stock-low" : ""}>{p.stockQuantity} {p.unit}</span></td><td>{money(p.purchasePrice)}</td><td>{money(p.sellingPrice)}</td><td><div className="product-actions"><button className="button secondary" onClick={() => startEdit(p)}>Modifier</button><button className="button secondary" disabled={busy} onClick={() => deactivate(p)}>Désactiver</button></div></td></tr>)}</tbody></table>{!filtered.length && <p className="empty-state">Aucun produit trouvé.</p>}</div><div className="pagination-controls"><button className="button secondary" disabled={page <= 1} onClick={() => setPage(v => Math.max(1, v - 1))}>Précédent</button><span>Page {page} / {pages}</span><button className="button secondary" disabled={page >= pages} onClick={() => setPage(v => Math.min(pages, v + 1))}>Suivant</button></div></section>
     </div> : <div className="module-grid">
       <section className="panel module-form"><div className="panel-heading"><div><h2>Entrée de stock</h2><p>Créer un lot et renseigner sa péremption</p></div></div>
         <form onSubmit={submitBatch} className="form-grid">
