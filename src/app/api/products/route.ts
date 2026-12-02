@@ -78,7 +78,7 @@ export async function POST(request: Request) {
   try {
     const product = await prisma.$transaction(async tx => {
       // Serialize first-product creation with denomination changes.
-      const settingsLock = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "AppSettings" WHERE "id" = 'main' FOR UPDATE`;
+      const settingsLock = await tx.$queryRaw<Array<{ id: string }>>`UPDATE "AppSettings" SET "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = 'main' RETURNING "id"`;
       if (!settingsLock.length) throw new Error("APP_SETTINGS_MISSING");
       const created = await tx.product.create({
         data: {
