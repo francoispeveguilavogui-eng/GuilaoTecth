@@ -14,6 +14,7 @@ export default function ProductsClient() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [form, setForm] = useState(blankProduct);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [batchForm, setBatchForm] = useState({ productId: "", batchNumber: "", expiryDate: "", quantity: "", purchaseCost: "" });
   const [categoryName, setCategoryName] = useState("");
   const [search, setSearch] = useState("");
@@ -41,12 +42,34 @@ export default function ProductsClient() {
   async function submitProduct(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setMessage("");
     try {
-      const response = await fetch("/api/products", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, purchasePrice: Number(form.purchasePrice), sellingPrice: Number(form.sellingPrice), minimumStock: Number(form.minimumStock) }) });
+      const response = await fetch("/api/products", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(editingId ? { productId: editingId } : {}), ...form, purchasePrice: Number(form.purchasePrice), sellingPrice: Number(form.sellingPrice), minimumStock: Number(form.minimumStock) }) });
       const data = await response.json();
       if (!response.ok) { setMessage(data.error || "Création impossible."); return; }
-      setForm(blankProduct); setMessage("Produit créé. Ajoutez maintenant son lot initial pour alimenter le stock."); await load();
-      setBatchForm(v => ({ ...v, productId: data.id }));
-      setTab("batches");
+      if (editingId) {
+        setForm(blankProduct); setEditingId(null); setMessage("Produit mis à jour."); await load();
+      } else {
+        setForm(blankProduct); setMessage("Produit créé. Ajoutez maintenant son lot initial pour alimenter le stock."); await load();
+        setBatchForm(v => ({ ...v, productId: data.id }));
+        setTab("batches");
+      }
+    } catch { setMessage("Erreur réseau."); } finally { setBusy(false); }
+  }
+
+  function startEdit(product: Product) {
+    setEditingId(product.id);
+    setForm({ sku: product.sku, name: product.name, barcode: product.barcode || "", categoryId: product.category?.id || "", unit: product.unit, purchasePrice: String(product.purchasePrice), sellingPrice: String(product.sellingPrice), minimumStock: String(product.minimumStock) });
+    setTab("products");
+    setMessage("Modification du produit sélectionné.");
+  }
+
+  async function deactivate(product: Product) {
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/products", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: product.id, status: "INACTIVE" }) });
+      const data = await response.json();
+      if (!response.ok) { setMessage(data.error || "Désactivation impossible."); return; }
+      setMessage("Produit désactivé; il ne peut plus être vendu.");
+      await load();
     } catch { setMessage("Erreur réseau."); } finally { setBusy(false); }
   }
 
@@ -75,7 +98,7 @@ export default function ProductsClient() {
     {message && <div className="module-message" role="status">{message}</div>}
     <div className="module-tabs"><button className={tab === "products" ? "selected" : ""} onClick={() => setTab("products")}>Catalogue ({products.length})</button><button className={tab === "batches" ? "selected" : ""} onClick={() => setTab("batches")}>Lots & péremptions ({batches.length})</button></div>
     {tab === "products" ? <div className="module-grid">
-      <section className="panel module-form"><div className="panel-heading"><div><h2>Nouveau produit</h2><p>Créer une fiche catalogue</p></div></div>
+      <section className="panel module-form"><div className="panel-heading"><div><h2>{editingId ? "Modifier le produit" : "Nouveau produit"}</h2><p>{editingId ? "Mettre à jour la fiche catalogue" : "Créer une fiche catalogue"}</p></div></div>
         <form onSubmit={submitProduct} className="form-grid">
           <label>SKU / Référence<input required maxLength={64} value={form.sku} onChange={e => setForm(v => ({ ...v, sku: e.target.value }))}/></label>
           <label>Nom du produit<input required maxLength={160} value={form.name} onChange={e => setForm(v => ({ ...v, name: e.target.value }))}/></label>
@@ -85,11 +108,11 @@ export default function ProductsClient() {
           <label>Prix de vente<input type="number" min="0" step="0.01" required value={form.sellingPrice} onChange={e => setForm(v => ({ ...v, sellingPrice: e.target.value }))}/></label>
           <label>Stock d’alerte<input type="number" min="0" step="0.001" value={form.minimumStock} onChange={e => setForm(v => ({ ...v, minimumStock: e.target.value }))}/></label>
           <label>Unité<input value={form.unit} onChange={e => setForm(v => ({ ...v, unit: e.target.value }))}/></label>
-          <button className="button primary form-submit" disabled={busy}>{busy ? "Enregistrement…" : "Créer le produit"}</button>
+          <button className="button primary form-submit" disabled={busy}>{busy ? "Enregistrement…" : editingId ? "Enregistrer les modifications" : "Créer le produit"}</button>{editingId && <button className="button secondary form-submit" type="button" onClick={() => { setEditingId(null); setForm(blankProduct); }}>Annuler la modification</button>}
         </form>
         <div className="category-inline"><input placeholder="Nouvelle catégorie" value={categoryName} onChange={e => setCategoryName(e.target.value)}/><button className="button secondary" type="button" onClick={submitCategory}>＋ Catégorie</button></div>
       </section>
-      <section className="panel module-table"><div className="panel-heading"><div><h2>Catalogue</h2><p>{products.length} produit(s) chargés</p></div></div><input className="table-search" placeholder="Rechercher nom, SKU, code-barres…" value={search} onChange={e => setSearch(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>SKU</th><th>STOCK</th><th>ACHAT</th><th>VENTE</th></tr></thead><tbody>{filtered.map(p => <tr key={p.id}><td><b>{p.name}</b><small className="table-sub">{p.category?.name || "Sans catégorie"}</small></td><td>{p.sku}</td><td><span className={p.stockQuantity <= Number(p.minimumStock) ? "stock-low" : ""}>{p.stockQuantity} {p.unit}</span></td><td>{money(p.purchasePrice)}</td><td>{money(p.sellingPrice)}</td></tr>)}</tbody></table>{!filtered.length && <p className="empty-state">Aucun produit trouvé.</p>}</div></section>
+      <section className="panel module-table"><div className="panel-heading"><div><h2>Catalogue</h2><p>{products.length} produit(s) chargés</p></div></div><input className="table-search" placeholder="Rechercher nom, SKU, code-barres…" value={search} onChange={e => setSearch(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>SKU</th><th>STOCK</th><th>ACHAT</th><th>VENTE</th><th>ACTIONS</th></tr></thead><tbody>{filtered.map(p => <tr key={p.id}><td><b>{p.name}</b><small className="table-sub">{p.category?.name || "Sans catégorie"}</small></td><td>{p.sku}</td><td><span className={p.stockQuantity <= Number(p.minimumStock) ? "stock-low" : ""}>{p.stockQuantity} {p.unit}</span></td><td>{money(p.purchasePrice)}</td><td>{money(p.sellingPrice)}</td><td><div className="product-actions"><button className="button secondary" onClick={() => startEdit(p)}>Modifier</button><button className="button secondary" disabled={busy} onClick={() => deactivate(p)}>Désactiver</button></div></td></tr>)}</tbody></table>{!filtered.length && <p className="empty-state">Aucun produit trouvé.</p>}</div></section>
     </div> : <div className="module-grid">
       <section className="panel module-form"><div className="panel-heading"><div><h2>Entrée de stock</h2><p>Créer un lot et renseigner sa péremption</p></div></div>
         <form onSubmit={submitBatch} className="form-grid">
