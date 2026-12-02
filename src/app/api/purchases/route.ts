@@ -42,6 +42,8 @@ export async function POST(request:Request) {
       if(!supplier)throw new Error("SUPPLIER_NOT_FOUND");
       const settings=await tx.appSettings.findUnique({where:{id:"main"}});
       if(!settings)throw new Error("APP_SETTINGS_MISSING");
+      const currencyDigits=settings.currencyDigits;
+      const currencyFactor=10**currencyDigits;
       const lineData=items.map(item=>({
         productId:item.productId as string,quantity:item.quantity as number,unitCost:item.unitCost as number,
         batchNumber:(item.batchNumber as string).trim().slice(0,80),
@@ -49,12 +51,12 @@ export async function POST(request:Request) {
       }));
       const products=await tx.product.findMany({where:{id:{in:lineData.map(i=>i.productId)},status:"ACTIVE"},select:{id:true}});
       if(products.length!==new Set(lineData.map(i=>i.productId)).size)throw new Error("PRODUCT_NOT_FOUND");
-      const subtotalCents=lineData.reduce((sum,item)=>sum+Math.round(item.unitCost*100*item.quantity),0);
+      const subtotalUnits=lineData.reduce((sum,item)=>sum+Math.round(item.unitCost*currencyFactor*item.quantity),0);
       const created=await tx.purchase.create({
         data:{
           receiptNumber:`ACH-${new Date().toISOString().replace(/[-:.TZ]/g,"").slice(0,14)}-${randomUUID().slice(0,8).toUpperCase()}`,
           supplierId,purchaserId:access.userId,status:PurchaseStatus.RECEIVED,
-          subtotal:new Prisma.Decimal((subtotalCents/100).toFixed(2)),currencyCode:settings.currencyCode,
+          subtotal:new Prisma.Decimal((subtotalUnits/currencyFactor).toFixed(currencyDigits)),currencyCode:settings.currencyCode,
         },
       });
       for(const item of lineData){
@@ -72,7 +74,7 @@ export async function POST(request:Request) {
           batchId=batch.id;
         }
         await tx.product.update({where:{id:item.productId},data:{purchasePrice:new Prisma.Decimal(item.unitCost)}});
-        await tx.purchaseItem.create({data:{purchaseId:created.id,productId:item.productId,batchId,batchNumber:item.batchNumber,expiryDate:item.expiryDate,quantity:new Prisma.Decimal(item.quantity),unitCost:new Prisma.Decimal(item.unitCost),lineTotal:new Prisma.Decimal((Math.round(item.unitCost*100*item.quantity)/100).toFixed(2))}});
+        await tx.purchaseItem.create({data:{purchaseId:created.id,productId:item.productId,batchId,batchNumber:item.batchNumber,expiryDate:item.expiryDate,quantity:new Prisma.Decimal(item.quantity),unitCost:new Prisma.Decimal(item.unitCost),lineTotal:new Prisma.Decimal((Math.round(item.unitCost*currencyFactor*item.quantity)/currencyFactor).toFixed(currencyDigits))}});
       }
       await tx.auditLog.create({data:{actorId:access.userId,action:"PURCHASE_RECEIVED",entity:"Purchase",entityId:created.id,details:{receiptNumber:created.receiptNumber,supplierId,itemCount:lineData.length,total:created.subtotal.toString(),currencyCode:created.currencyCode}}});
       return tx.purchase.findUniqueOrThrow({where:{id:created.id},include:{supplier:{select:{name:true}},items:{include:{product:{select:{name:true,sku:true}}}}}});
