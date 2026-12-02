@@ -18,6 +18,8 @@ export async function GET(request: Request) {
   const q = (url.searchParams.get("q") || "").trim().slice(0, 100);
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
   const pageSize = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "25", 10) || 25));
+  const sellableFrom = new Date();
+  sellableFrom.setHours(0, 0, 0, 0);
   const where: Prisma.ProductWhereInput = {
     status: ProductStatus.ACTIVE,
     ...(q ? {
@@ -32,7 +34,7 @@ export async function GET(request: Request) {
   const [items, total] = await Promise.all([
     prisma.product.findMany({
       where, orderBy: { name: "asc" }, skip: (page - 1) * pageSize, take: pageSize,
-      include: { category: true, batches: { select: { quantity: true } } },
+      include: { category: true, batches: { where: { quantity: { gt: 0 }, OR: [{ expiryDate: null }, { expiryDate: { gte: sellableFrom } }] }, select: { quantity: true } } },
     }),
     prisma.product.count({ where }),
   ]);
