@@ -1,0 +1,41 @@
+name: Validate GuilaoTecth
+
+on:
+  pull_request:
+
+concurrency:
+  group: validate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: guilaotecth
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d guilaotecth"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: "postgresql://ci:ci@127.0.0.1:5432/guilaotecth?schema=public"
+      BETTER_AUTH_SECRET: "ci-only-secret-not-for-deployment-000000000000000000000000"
+      BETTER_AUTH_URL: "http://localhost:3000"
+      NEXT_PUBLIC_BETTER_AUTH_URL: "http://localhost:3000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run prisma:validate
+      - run: npm run prisma:migrate:deploy
+      - run: npm run build
+      - run: npm run typecheck

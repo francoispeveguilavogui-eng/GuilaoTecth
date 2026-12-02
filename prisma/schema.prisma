@@ -28,6 +28,12 @@ enum SaleStatus {
   REFUNDED
 }
 
+enum PurchaseStatus {
+  DRAFT
+  RECEIVED
+  CANCELLED
+}
+
 enum PaymentMethod {
   CASH
   CARD
@@ -48,16 +54,68 @@ model AppSettings {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  fullName     String
-  email        String   @unique
-  passwordHash String
-  role         UserRole @default(CASHIER)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  sales        Sale[]
-  cashSessions CashSession[]
+  id            String    @id @default(cuid())
+  fullName      String
+  email         String    @unique
+  passwordHash  String?
+  role          String    @default("CASHIER")
+  isActive      Boolean   @default(true)
+  emailVerified Boolean   @default(false)
+  image         String?
+  banned        Boolean   @default(false)
+  banReason     String?
+  banExpires    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sales         Sale[]
+  cashSessions  CashSession[]
+  purchases     Purchase[]
+  sessions      Session[]
+  accounts      Account[]
+  auditLogs     AuditLog[]
+}
+
+model Session {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token          String   @unique
+  expiresAt      DateTime
+  ipAddress      String?
+  userAgent      String?
+  impersonatedBy String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  idToken               String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  @@index([userId])
+  @@unique([providerId, accountId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  @@index([identifier])
 }
 
 model Category {
@@ -82,6 +140,7 @@ model Product {
   status       ProductStatus @default(ACTIVE)
   batches      ProductBatch[]
   saleItems    SaleItem[]
+  purchaseItems PurchaseItem[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   @@index([name])
@@ -97,6 +156,7 @@ model ProductBatch {
   purchaseCost Decimal  @db.Decimal(14, 2)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  purchaseItems PurchaseItem[]
   @@unique([productId, batchNumber])
   @@index([expiryDate])
 }
@@ -121,6 +181,7 @@ model Supplier {
   address   String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  purchases Purchase[]
 }
 
 model Sale {
@@ -175,4 +236,48 @@ model CashMovement {
   amount        Decimal       @db.Decimal(14, 2)
   note          String?
   createdAt     DateTime      @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String   @db.VarChar(80)
+  entity    String   @db.VarChar(80)
+  entityId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+}
+
+model Purchase {
+  id            String         @id @default(cuid())
+  receiptNumber String         @unique
+  supplierId    String
+  supplier      Supplier       @relation(fields: [supplierId], references: [id])
+  purchaserId   String
+  purchaser     User           @relation(fields: [purchaserId], references: [id])
+  status        PurchaseStatus @default(RECEIVED)
+  subtotal      Decimal        @db.Decimal(14, 2)
+  currencyCode  String         @db.VarChar(3)
+  items         PurchaseItem[]
+  createdAt     DateTime       @default(now())
+  @@index([createdAt])
+  @@index([supplierId, createdAt])
+}
+
+model PurchaseItem {
+  id           String        @id @default(cuid())
+  purchaseId   String
+  purchase     Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product       @relation(fields: [productId], references: [id])
+  batchId      String?
+  batch        ProductBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchNumber  String
+  expiryDate   DateTime?
+  quantity     Decimal       @db.Decimal(14, 3)
+  unitCost     Decimal       @db.Decimal(14, 2)
+  lineTotal    Decimal       @db.Decimal(14, 2)
 }
