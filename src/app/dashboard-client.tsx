@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { authClient } from '@/lib/auth-client';
 
 const menu = [
   { group: 'ESPACE DE TRAVAIL', items: [['Vue d’ensemble', '⌂'], ['Point de vente', '▣'], ['Ventes', '↗']] },
@@ -58,6 +59,16 @@ export default function Home({ userName, role }: { userName: string; role: strin
     return () => { cancelled = true; };
   }, []);
 
+  async function signOut() {
+    try {
+      await authClient.signOut();
+      router.replace('/login');
+      router.refresh();
+    } catch {
+      setCurrencyMessage('Déconnexion impossible. Réessayez.');
+    }
+  }
+
   async function saveCurrency() {
     setCurrencySaving(true);
     setCurrencyMessage('');
@@ -102,7 +113,7 @@ export default function Home({ userName, role }: { userName: string; role: strin
         <div className="brand"><div className="brand-mark">G<span>+</span></div><div><strong>GuilaoTecth</strong><small>PHARMACY MANAGEMENT</small></div></div>
         <div className="store-switch"><span className="store-avatar">GT</span><span><b>Ma pharmacie</b><small>Établissement principal</small></span><span className="chevron">⌄</span></div>
         <nav>{menu.map(section => <div className="nav-section" key={section.group}><div className="nav-label">{section.group}</div>{section.items.map(([label, icon]) => <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => { setActive(label); if(label === 'Paramètres') setSettingsOpen(true); if(label === 'Point de vente') router.push('/pos'); if(label === 'Produits & stock' || label === 'Lots & péremptions') router.push('/products'); if(label === 'Caisses') router.push('/cash'); if(label === 'Achats') router.push('/purchases'); if(label === 'Utilisateurs') router.push('/users'); if(label === 'Rapports') router.push('/reports'); if(label === 'Journal d’activité') router.push('/audit'); }}><span className="nav-icon">{icon}</span>{label}{label === 'Produits & stock' && <span className="nav-count">→</span>}</button>)}</div>)}</nav>
-        <div className="sidebar-bottom"><div className="help-card"><div className="help-icon">?</div><b>Besoin d’aide ?</b><p>Consultez le guide de prise en main de GuilaoTecth.</p><button onClick={() => alert('Le centre d’aide sera ajouté dans une prochaine étape.')}>Centre d’aide <span>↗</span></button></div><div className="profile"><div className="profile-avatar">{initials}</div><div><b>{userName}</b><small>{roleLabels[role] || role}</small></div><button className="more" aria-label="Menu utilisateur">•••</button></div></div>
+        <div className="sidebar-bottom"><div className="help-card"><div className="help-icon">?</div><b>Besoin d’aide ?</b><p>Consultez le guide de prise en main de GuilaoTecth.</p><button onClick={() => alert('Le centre d’aide sera ajouté dans une prochaine étape.')}>Centre d’aide <span>↗</span></button></div><div className="profile"><div className="profile-avatar">{initials}</div><div><b>{userName}</b><small>{roleLabels[role] || role}</small></div><button className="more" aria-label="Déconnexion" title="Déconnexion" onClick={signOut}>↪</button></div></div>
       </aside>
       <main className="main-area">
         <header className="topbar"><div className="breadcrumbs"><span>Accueil</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><button className="icon-button" aria-label="Notifications">♧<i /></button><div className="top-divider"/><button className="date-chip">▦ <span>{dateLabel}</span></button><button className="top-avatar" aria-label={userName}>{initials}</button></div></header>
