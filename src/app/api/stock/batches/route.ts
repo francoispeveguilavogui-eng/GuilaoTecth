@@ -9,13 +9,30 @@ const managers: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST", "STOCK_MANAGER"];
 export async function GET(request: Request) {
   const access = await requireRole(staff);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
-  const productId = new URL(request.url).searchParams.get("productId");
-  const batches = await prisma.productBatch.findMany({
-    where: productId ? { productId } : undefined,
-    include: { product: { select: { id: true, name: true, sku: true } } },
-    orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
-  });
-  return NextResponse.json(batches);
+  const params = new URL(request.url).searchParams;
+  const productId = params.get("productId");
+  const q = (params.get("q") || "").trim().slice(0, 100);
+  const page = Math.max(1, Number.parseInt(params.get("page") || "1", 10) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get("limit") || "25", 10) || 25));
+  const where: Prisma.ProductBatchWhereInput = {
+    ...(productId ? { productId } : {}),
+    ...(q ? {
+      OR: [
+        { batchNumber: { contains: q, mode: "insensitive" } },
+        { product: { name: { contains: q, mode: "insensitive" } } },
+        { product: { sku: { contains: q, mode: "insensitive" } } },
+      ],
+    } : {}),
+  };
+  const [items, total] = await Promise.all([
+    prisma.productBatch.findMany({
+      where, skip: (page - 1) * pageSize, take: pageSize,
+      include: { product: { select: { id: true, name: true, sku: true } } },
+      orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.productBatch.count({ where }),
+  ]);
+  return NextResponse.json({ items, page, pageSize, total, pages: Math.ceil(total / pageSize) });
 }
 
 export async function POST(request: Request) {
