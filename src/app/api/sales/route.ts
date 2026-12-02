@@ -54,6 +54,10 @@ export async function POST(request: Request) {
       if (customerId && !(await tx.customer.findUnique({ where: { id: customerId } }))) {
         throw new Error("CUSTOMER_NOT_FOUND");
       }
+      const cashSession = paymentMethod === PaymentMethod.CASH
+        ? await tx.cashSession.findFirst({ where: { cashierId: access.userId, closedAt: null } })
+        : null;
+      if (paymentMethod === PaymentMethod.CASH && !cashSession) throw new Error("CASH_SESSION_REQUIRED");
 
       // Merge duplicate product lines before stock deduction to prevent over-selling.
       const quantities = new Map<string, number>();
@@ -126,7 +130,12 @@ export async function POST(request: Request) {
         if (remaining > 0) throw new Error("INSUFFICIENT_STOCK");
       }
 
-      await tx.auditLog.create({ data: { actorId: access.userId, action: "SALE_COMPLETED", entity: "Sale", entityId: sale.id, details: { receiptNumber: sale.receiptNumber, total: sale.total.toString(), currencyCode: sale.currencyCode, itemCount: productLines.length } } });
+      if (cashSession) {
+        await tx.cashMovement.create({
+          data: { cashSessionId: cashSession.id, type: "SALE", amount: sale.total, note: sale.receiptNumber },
+        });
+      }
+      await tx.auditLog.create({ data: { actorId: access.userId, action: "SALE_COMPLETED", entity: "Sale", entityId: sale.id, details: { receiptNumber: sale.receiptNumber, total: sale.total.toString(), currencyCode: sale.currencyCode, itemCount: productLines.length, cashSessionId: cashSession?.id ?? null } } });
       return tx.sale.findUniqueOrThrow({
         where: { id: sale.id },
         include: { items: { include: { product: { select: { name: true, sku: true } } } } },
@@ -143,6 +152,7 @@ export async function POST(request: Request) {
       INSUFFICIENT_STOCK: [409, "Stock insuffisant pour finaliser cette vente."],
       STOCK_CONFLICT: [409, "Le stock a changé simultanément. Recommencez la vente."],
       APP_SETTINGS_MISSING: [503, "Paramètres de la pharmacie indisponibles."],
+      CASH_SESSION_REQUIRED: [409, "Ouvrez votre caisse avant d’encaisser une vente en espèces."],
     };
     if (known[code]) return NextResponse.json({ error: known[code][1] }, { status: known[code][0] });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
