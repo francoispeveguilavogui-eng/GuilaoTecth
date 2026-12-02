@@ -118,3 +118,7 @@
 .sales-bar-track{height:120px;width:min(36px,70%);display:flex;align-items:flex-end;background:#f3f7f4;border-radius:6px 6px 0 0;overflow:hidden}
 .sales-bar{width:100%;background:#38a47b;border-radius:5px 5px 0 0;min-height:4px}
 .sales-bar-wrap small{font-size:10px;color:#89958e}
+
+.customer-inline{display:flex;flex-direction:column;gap:7px;padding:10px;background:#f7faf8;border-radius:7px}
+.customer-inline input{height:34px;border:1px solid #e0e8e2;border-radius:6px;padding:0 9px;font:11px 'DM Sans',sans-serif}
+.customer-inline .button{justify-content:center}
