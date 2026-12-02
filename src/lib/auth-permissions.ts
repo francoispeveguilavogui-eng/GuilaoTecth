@@ -1,5 +1,5 @@
 import { createAccessControl } from "better-auth/plugins/access";
-import { adminAc, defaultStatements } from "better-auth/plugins/admin/access";
+import { defaultStatements } from "better-auth/plugins/admin/access";
 
 const statement = {
   ...defaultStatements,
@@ -17,7 +17,9 @@ const statement = {
 export const ac = createAccessControl(statement);
 
 const owner = ac.newRole({
-  ...adminAc.statements,
+  // Keep Better Auth's built-in admin routes narrowly scoped. All role
+  // changes, bans, and account lifecycle operations go through our guarded API.
+  user: ["create"],
   pharmacy: [
     "settings:read",
     "settings:update",
