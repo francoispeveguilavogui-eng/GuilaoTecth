@@ -31,11 +31,11 @@ The default currency is stored in the singleton `AppSettings` row. The currency 
 This is an active MVP build, not yet production-ready. The current branch now includes:
 - Better Auth login, closed public registration, role-based staff creation and account deactivation;
 - persistent administrator currency settings;
-- product catalog create/edit/deactivate, category creation, stock lots and expiry dates;
-- POS checkout, customer selection/creation, FEFO stock consumption and expired-lot exclusion;
+- product catalog create/edit/deactivate, category creation, server-side catalogue search/pagination, searchable stock lots and expiry dates;
+- POS checkout, customer selection/creation, FEFO stock consumption, expired-lot exclusion, and currency-precision rounding;
 - cash session open/close, cash deposits/withdrawals and cash sale tracking;
 - supplier directory and purchase receiving, with stock updates in the same transaction;
 - live dashboard indicators and seven-day sales trend;
 - date/cashier/payment-filtered sales reports and activity audit log.
 
-GitHub Actions validates Prisma, the full migration chain on temporary PostgreSQL, Next.js build, and TypeScript. Check the current PR status before merge. No production Netlify deployment has been made. Before first real use, complete the final build review, create the first OWNER, test all workflows with sample data, configure backups and review pharmacy-specific compliance. Additional modules (returns/refunds, insurance billing, full finance, barcode scanner integration, PWA/offline behavior, and deeper analytics) remain for subsequent iterations.
+GitHub Actions validates Prisma, the full migration chain on temporary PostgreSQL, Next.js build, and TypeScript. Check the current PR status before merge. No production Netlify deployment has been made. Before first real use, complete the final build review, create the first OWNER, test all workflows with sample data, configure backups and review pharmacy-specific compliance. Credit sales and insurance billing are intentionally disabled until receivables and settlement workflows exist. Returns/refunds, full finance, barcode-scanner hardware integration, deeper offline business workflows, and expanded analytics remain for subsequent iterations. The PWA install/offline shell is present, but the app does not cache or operate on business data offline.
