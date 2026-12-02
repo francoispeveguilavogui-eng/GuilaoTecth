@@ -7,7 +7,7 @@ DO $$ BEGIN
   ) THEN
     ALTER TABLE "User" ALTER COLUMN "role" TYPE TEXT USING "role"::TEXT;
   END IF;
-END $;
+END $$;
 
 -- PostgreSQL retains the enum-typed default when converting the column; reset it to TEXT.
 ALTER TABLE "User" ALTER COLUMN "role" DROP DEFAULT;
