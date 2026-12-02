@@ -31,19 +31,20 @@ export async function GET(request: Request) {
     ...(paymentMethod ? { paymentMethod: paymentMethod as PaymentMethod } : {}),
   };
 
-  const [sales, aggregate, byCashier, byPaymentMethod, cashiers] = await Promise.all([
+  const [sales, aggregate, totalsByCurrency, byCashier, byPaymentMethod, cashiers] = await Promise.all([
     prisma.sale.findMany({
       where, take: 500, orderBy: { createdAt: "desc" },
       include: { cashier: { select: { id: true, fullName: true } }, customer: { select: { fullName: true } }, items: { select: { id: true } } },
     }),
-    prisma.sale.aggregate({ where, _sum: { total: true }, _count: { id: true } }),
-    prisma.sale.groupBy({ by: ["cashierId"], where, _sum: { total: true }, _count: { id: true } }),
-    prisma.sale.groupBy({ by: ["paymentMethod"], where, _sum: { total: true }, _count: { id: true } }),
+    prisma.sale.aggregate({ where, _count: { id: true } }),
+    prisma.sale.groupBy({ by: ["currencyCode"], where, _sum: { total: true }, _count: { id: true } }),
+    prisma.sale.groupBy({ by: ["cashierId","currencyCode"], where, _sum: { total: true }, _count: { id: true } }),
+    prisma.sale.groupBy({ by: ["paymentMethod","currencyCode"], where, _sum: { total: true }, _count: { id: true } }),
     prisma.user.findMany({ where: { role: { in: ["CASHIER","PHARMACIST","ADMIN","OWNER"] } }, select: { id: true, fullName: true }, orderBy: { fullName: "asc" } }),
   ]);
   const userNames = new Map(cashiers.map(user => [user.id, user.fullName]));
   return NextResponse.json({
-    total: aggregate._sum.total?.toString() ?? "0",
+    totalsByCurrency: totalsByCurrency.map(row => ({ currencyCode: row.currencyCode, total: row._sum.total?.toString() ?? "0", count: row._count.id })),
     count: aggregate._count.id,
     truncated: sales.length === 500,
     sales: sales.map(sale => ({
@@ -53,8 +54,8 @@ export async function GET(request: Request) {
       total: sale.total.toString(), currencyCode: sale.currencyCode, paymentMethod: sale.paymentMethod,
       itemCount: sale.items.length,
     })),
-    byCashier: byCashier.map(row => ({ cashierId: row.cashierId, cashierName: userNames.get(row.cashierId) ?? "Utilisateur", total: row._sum.total?.toString() ?? "0", count: row._count.id })),
-    byPaymentMethod: byPaymentMethod.map(row => ({ paymentMethod: row.paymentMethod, total: row._sum.total?.toString() ?? "0", count: row._count.id })),
+    byCashier: byCashier.map(row => ({ cashierId: row.cashierId, cashierName: userNames.get(row.cashierId) ?? "Utilisateur", currencyCode: row.currencyCode, total: row._sum.total?.toString() ?? "0", count: row._count.id })),
+    byPaymentMethod: byPaymentMethod.map(row => ({ paymentMethod: row.paymentMethod, currencyCode: row.currencyCode, total: row._sum.total?.toString() ?? "0", count: row._count.id })),
     cashiers,
   });
 }
