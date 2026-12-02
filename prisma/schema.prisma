@@ -28,6 +28,12 @@ enum SaleStatus {
   REFUNDED
 }
 
+enum PurchaseStatus {
+  DRAFT
+  RECEIVED
+  CANCELLED
+}
+
 enum PaymentMethod {
   CASH
   CARD
@@ -63,6 +69,7 @@ model User {
   updatedAt     DateTime  @updatedAt
   sales         Sale[]
   cashSessions  CashSession[]
+  purchases     Purchase[]
   sessions      Session[]
   accounts      Account[]
   auditLogs     AuditLog[]
@@ -133,6 +140,7 @@ model Product {
   status       ProductStatus @default(ACTIVE)
   batches      ProductBatch[]
   saleItems    SaleItem[]
+  purchaseItems PurchaseItem[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   @@index([name])
@@ -148,6 +156,7 @@ model ProductBatch {
   purchaseCost Decimal  @db.Decimal(14, 2)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  purchaseItems PurchaseItem[]
   @@unique([productId, batchNumber])
   @@index([expiryDate])
 }
@@ -172,6 +181,7 @@ model Supplier {
   address   String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  purchases Purchase[]
 }
 
 model Sale {
@@ -239,4 +249,35 @@ model AuditLog {
   createdAt DateTime @default(now())
   @@index([createdAt])
   @@index([actorId, createdAt])
+}
+
+model Purchase {
+  id            String         @id @default(cuid())
+  receiptNumber String         @unique
+  supplierId    String
+  supplier      Supplier       @relation(fields: [supplierId], references: [id])
+  purchaserId   String
+  purchaser     User           @relation(fields: [purchaserId], references: [id])
+  status        PurchaseStatus @default(RECEIVED)
+  subtotal      Decimal        @db.Decimal(14, 2)
+  currencyCode  String         @db.VarChar(3)
+  items         PurchaseItem[]
+  createdAt     DateTime       @default(now())
+  @@index([createdAt])
+  @@index([supplierId, createdAt])
+}
+
+model PurchaseItem {
+  id           String        @id @default(cuid())
+  purchaseId   String
+  purchase     Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product       @relation(fields: [productId], references: [id])
+  batchId      String?
+  batch        ProductBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchNumber  String
+  expiryDate   DateTime?
+  quantity     Decimal       @db.Decimal(14, 3)
+  unitCost     Decimal       @db.Decimal(14, 2)
+  lineTotal    Decimal       @db.Decimal(14, 2)
 }
