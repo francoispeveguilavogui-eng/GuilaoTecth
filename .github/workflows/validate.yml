@@ -1,9 +1,6 @@
 name: Validate GuilaoTecth
 
 on:
-  push:
-    branches:
-      - "feat/**"
   pull_request:
 
 jobs:
