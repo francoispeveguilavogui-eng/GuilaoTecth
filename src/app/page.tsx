@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 const menu = [
   { group: 'ESPACE DE TRAVAIL', items: [['Vue d’ensemble', '⌂'], ['Point de vente', '▣'], ['Ventes', '↗']] },
@@ -32,6 +32,53 @@ export default function Home() {
   const [currencyCode, setCurrencyCode] = useState('GNF');
   const [active, setActive] = useState('Vue d’ensemble');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [currencyLoading, setCurrencyLoading] = useState(true);
+  const [currencySaving, setCurrencySaving] = useState(false);
+  const [currencyMessage, setCurrencyMessage] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/settings/currency')
+      .then(async response => {
+        if (!response.ok) throw new Error('Impossible de charger les paramètres.');
+        return response.json();
+      })
+      .then(data => {
+        if (!cancelled && currencies.some(c => c.code === data.currencyCode)) {
+          setCurrencyCode(data.currencyCode);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCurrencyMessage('Paramètres de monnaie indisponibles pour le moment.');
+      })
+      .finally(() => {
+        if (!cancelled) setCurrencyLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function saveCurrency() {
+    setCurrencySaving(true);
+    setCurrencyMessage('');
+    try {
+      const response = await fetch('/api/settings/currency', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currencyCode }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setCurrencyMessage(data.error || 'Enregistrement impossible.');
+        return;
+      }
+      setCurrencyCode(data.currencyCode);
+      setCurrencyMessage('Monnaie enregistrée dans la base de données.');
+    } catch {
+      setCurrencyMessage('Erreur réseau. Réessayez.');
+    } finally {
+      setCurrencySaving(false);
+    }
+  }
   const currency = currencies.find(c => c.code === currencyCode) ?? currencies[0];
   const money = useMemo(() => (value: number) => new Intl.NumberFormat('fr-FR', { minimumFractionDigits: currency.digits, maximumFractionDigits: currency.digits }).format(value) + ' ' + currency.symbol, [currency]);
 
@@ -54,7 +101,7 @@ export default function Home() {
           <footer className="footer"><span>© 2026 GuilaoTecth</span><span>Gestion de pharmacie <i>•</i> Version initiale</span></footer>
         </div>
       </main>
-      {settingsOpen && <div className="modal-backdrop" role="presentation" onClick={() => setSettingsOpen(false)}><div className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={e => e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">CONFIGURATION</span><h2 id="settings-title">Paramètres de la pharmacie</h2></div><button className="close-button" onClick={() => setSettingsOpen(false)}>×</button></div><label className="field-label" htmlFor="currency">Monnaie par défaut</label><select id="currency" className="currency-select" value={currencyCode} onChange={e => setCurrencyCode(e.target.value)}>{currencies.map(c => <option key={c.code} value={c.code}>{c.label} ({c.code})</option>)}</select><p className="field-help">Aperçu : {money(125000)}. Ce choix est actuellement local à cette démonstration. Il sera enregistré dans la base après mise en place de l’authentification administrateur et de l’API de paramètres.</p><div className="modal-actions"><button className="button secondary" onClick={() => setSettingsOpen(false)}>Fermer</button><button className="button primary" onClick={() => setSettingsOpen(false)}>Confirmer l’aperçu</button></div></div></div>}
+      {settingsOpen && <div className="modal-backdrop" role="presentation" onClick={() => setSettingsOpen(false)}><div className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={e => e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">CONFIGURATION</span><h2 id="settings-title">Paramètres de la pharmacie</h2></div><button className="close-button" onClick={() => setSettingsOpen(false)}>×</button></div><label className="field-label" htmlFor="currency">Monnaie par défaut</label><select id="currency" className="currency-select" value={currencyCode} onChange={e => setCurrencyCode(e.target.value)}>{currencies.map(c => <option key={c.code} value={c.code}>{c.label} ({c.code})</option>)}</select><p className="field-help">{currencyLoading ? 'Chargement des paramètres…' : <>Aperçu : {money(125000)}. La monnaie choisie s’appliquera aux nouveaux tickets. Les ventes déjà enregistrées conserveront leur monnaie.</>}</p>{currencyMessage && <p className="settings-message" role="status">{currencyMessage}</p>}<div className="modal-actions"><button className="button secondary" onClick={() => setSettingsOpen(false)}>Fermer</button><button className="button primary" disabled={currencySaving || currencyLoading} onClick={saveCurrency}>{currencySaving ? 'Enregistrement…' : 'Enregistrer'}</button></div></div></div>}
     </div>
   );
 }
