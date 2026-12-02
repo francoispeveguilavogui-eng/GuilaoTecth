@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "guilaotecth",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "42d1b9066c954df6b6dce747c6cac829"
+    }
+  ],
+  "vars": {
+    "BETTER_AUTH_URL": "https://guilaotecth.guilaotecth.workers.dev",
+    "NEXT_PUBLIC_BETTER_AUTH_URL": "https://guilaotecth.guilaotecth.workers.dev"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  }
+}
