@@ -51,43 +51,59 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Monnaie non prise en charge." }, { status: 400 });
   }
 
-  const current = await prisma.appSettings.findUnique({ where: { id: "main" } });
-  if (current?.currencyCode !== currency.code) {
-    // Product prices do not carry a separate currency field. Changing the
-    // store currency after financial records exist would silently reinterpret
-    // inventory prices, so lock the denomination until a reviewed conversion
-    // workflow is implemented.
-    const [productCount, saleCount, purchaseCount] = await Promise.all([
-      prisma.product.count(),
-      prisma.sale.count(),
-      prisma.purchase.count(),
-    ]);
-    if (productCount > 0 || saleCount > 0 || purchaseCount > 0) {
+  let settings;
+  try {
+    settings = await prisma.$transaction(async tx => {
+      // The same row lock is acquired by first-product creation. This closes
+      // the race where currency could change just as catalogue prices were added.
+      const locked = await tx.$queryRaw<Array<{ id: string; currencyCode: string }>>`SELECT "id", "currencyCode" FROM "AppSettings" WHERE "id" = 'main' FOR UPDATE`;
+      if (!locked.length) throw new Error("APP_SETTINGS_MISSING");
+
+      if (locked[0].currencyCode !== currency.code) {
+        const [productCount, saleCount, purchaseCount] = await Promise.all([
+          tx.product.count(),
+          tx.sale.count(),
+          tx.purchase.count(),
+        ]);
+        if (productCount > 0 || saleCount > 0 || purchaseCount > 0) {
+          throw new Error("CURRENCY_LOCKED");
+        }
+      }
+
+      const saved = await tx.appSettings.update({
+        where: { id: "main" },
+        data: {
+          currencyCode: currency.code,
+          currencySymbol: currency.symbol,
+          currencyDigits: currency.digits,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: access.userId,
+          action: "UPDATE_CURRENCY",
+          entity: "AppSettings",
+          entityId: "main",
+          details: { currencyCode: saved.currencyCode },
+        },
+      });
+      return saved;
+    }, { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code === "CURRENCY_LOCKED") {
       return NextResponse.json({
         error: "La monnaie est verrouillée après la création du catalogue ou d’une opération financière, car les prix existants ne sont pas convertis automatiquement.",
       }, { status: 409 });
     }
+    if (code === "APP_SETTINGS_MISSING") {
+      return NextResponse.json({ error: "Paramètres introuvables." }, { status: 503 });
+    }
+    if (error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "P2034") {
+      return NextResponse.json({ error: "Modification concurrente des paramètres. Réessayez." }, { status: 409 });
+    }
+    throw error;
   }
-
-  const settings = await prisma.$transaction(async tx => {
-    const saved = await tx.appSettings.upsert({
-      where: { id: "main" },
-      create: {
-        id: "main",
-        storeName: "GuilaoTecth",
-        currencyCode: currency.code,
-        currencySymbol: currency.symbol,
-        currencyDigits: currency.digits,
-      },
-      update: {
-        currencyCode: currency.code,
-        currencySymbol: currency.symbol,
-        currencyDigits: currency.digits,
-      },
-    });
-    await tx.auditLog.create({ data: { actorId: access.userId, action: "UPDATE_CURRENCY", entity: "AppSettings", entityId: "main", details: { currencyCode: saved.currencyCode } } });
-    return saved;
-  });
 
   return NextResponse.json({
     currencyCode: settings.currencyCode,
