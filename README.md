@@ -7,7 +7,7 @@ GuilaoTecth is an independent pharmacy management and point-of-sale application 
 - PostgreSQL on Neon
 - Prisma ORM
 - Better Auth (email/password, administrator roles)
-- Installable PWA (planned)
+- Installable PWA with manifest, static asset caching and a safe offline screen (no business data cached)
 
 ## Local setup
 
