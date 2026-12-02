@@ -111,3 +111,10 @@
 .report-breakdowns{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px}
 @media(max-width:1000px){.report-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.report-filter-grid .button{grid-column:1/-1}.report-breakdowns{grid-template-columns:1fr}}
 @media(max-width:550px){.report-filter-grid{grid-template-columns:1fr}.report-summary{grid-template-columns:1fr}}
+
+.sales-bars{height:170px;display:flex;align-items:stretch;justify-content:space-around;gap:12px;padding:10px 10px 0}
+.sales-bar-wrap{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:7px}
+.sales-bar-wrap>span{font-size:9px;color:#8a968e;white-space:nowrap}
+.sales-bar-track{height:120px;width:min(36px,70%);display:flex;align-items:flex-end;background:#f3f7f4;border-radius:6px 6px 0 0;overflow:hidden}
+.sales-bar{width:100%;background:#38a47b;border-radius:5px 5px 0 0;min-height:4px}
+.sales-bar-wrap small{font-size:10px;color:#89958e}
