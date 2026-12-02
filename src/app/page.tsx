@@ -10,7 +10,7 @@ export default async function Home() {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { isActive: true, banned: true, banExpires: true },
+    select: { fullName: true, role: true, isActive: true, banned: true, banExpires: true },
   });
 
   const banIsActive = Boolean(
@@ -21,5 +21,5 @@ export default async function Home() {
     redirect("/login?error=account-disabled");
   }
 
-  return <DashboardClient />;
+  return <DashboardClient userName={user.fullName} role={user.role} />;
 }
