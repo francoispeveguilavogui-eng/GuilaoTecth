@@ -20,12 +20,11 @@ export async function requireAdmin(): Promise<AdminCheck> {
     select: { role: true, isActive: true, banned: true, banExpires: true },
   });
 
-  if (
-    !user ||
-    !user.isActive ||
-    user.banned ||
-    (user.banExpires && user.banExpires.getTime() > Date.now())
-  ) {
+  const banIsActive = Boolean(
+    user?.banned && (!user.banExpires || user.banExpires.getTime() > Date.now()),
+  );
+
+  if (!user || !user.isActive || banIsActive) {
     return { ok: false, status: 403, message: "Compte désactivé ou suspendu." };
   }
 
