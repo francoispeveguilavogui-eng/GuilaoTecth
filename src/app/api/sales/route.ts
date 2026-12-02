@@ -126,6 +126,7 @@ export async function POST(request: Request) {
         if (remaining > 0) throw new Error("INSUFFICIENT_STOCK");
       }
 
+      await tx.auditLog.create({ data: { actorId: access.userId, action: "SALE_COMPLETED", entity: "Sale", entityId: sale.id, details: { receiptNumber: sale.receiptNumber, total: sale.total.toString(), currencyCode: sale.currencyCode, itemCount: productLines.length } } });
       return tx.sale.findUniqueOrThrow({
         where: { id: sale.id },
         include: { items: { include: { product: { select: { name: true, sku: true } } } } },
