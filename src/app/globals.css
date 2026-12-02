@@ -125,3 +125,8 @@
 
 .product-actions{display:flex;flex-direction:column;gap:5px}
 .product-actions .button{font-size:9px;padding:6px 8px;white-space:nowrap}
+
+
+.pagination-controls{display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 0 2px;color:#7d8a81;font-size:11px}
+.pagination-controls .button{min-width:94px;justify-content:center}
+@media(max-width:480px){.pagination-controls{gap:8px}.pagination-controls .button{min-width:80px;padding:8px}}
