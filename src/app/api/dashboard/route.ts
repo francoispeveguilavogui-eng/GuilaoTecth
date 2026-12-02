@@ -21,7 +21,7 @@ export async function GET() {
     prisma.sale.count({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } } }),
     prisma.sale.aggregate({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, _sum: { total: true } }),
     prisma.product.count({ where: { status: "ACTIVE" } }),
-    prisma.product.findMany({ where: { status: "ACTIVE" }, select: { id: true, minimumStock: true, batches: { select: { quantity: true } } } }),
+    prisma.product.findMany({ where: { status: "ACTIVE" }, select: { id: true, name: true, sku: true, minimumStock: true, batches: { select: { quantity: true } } } }),
     prisma.productBatch.count({ where: { quantity: { gt: 0 }, expiryDate: { gte: start, lt: expiryLimit } } }),
     prisma.sale.findMany({
       where: { status: "COMPLETED" }, take: 5, orderBy: { createdAt: "desc" },
@@ -29,10 +29,17 @@ export async function GET() {
     }),
   ]);
 
-  const lowStock = products.filter(product => {
+  const stockRows = products.map(product => {
     const stock = product.batches.reduce((sum, batch) => sum.add(batch.quantity), new Prisma.Decimal(0));
-    return stock.lessThanOrEqualTo(product.minimumStock);
-  }).length;
+    return { id: product.id, name: product.name, sku: product.sku, stock: stock.toNumber(), minimumStock: product.minimumStock.toNumber(), low: stock.lessThanOrEqualTo(product.minimumStock) };
+  });
+  const lowStockProducts = stockRows.filter(product => product.low).sort((a,b) => a.stock - b.stock).slice(0, 5);
+  const lowStock = stockRows.filter(product => product.low).length;
+  const expiringSoon = await prisma.productBatch.findMany({
+    where: { quantity: { gt: 0 }, expiryDate: { gte: start, lt: expiryLimit } },
+    take: 5, orderBy: { expiryDate: "asc" },
+    include: { product: { select: { name: true, sku: true } } },
+  });
 
   return NextResponse.json({
     salesToday,
@@ -40,6 +47,8 @@ export async function GET() {
     productCount,
     lowStock,
     expiringBatches,
+    lowStockProducts,
+    expiringSoon: expiringSoon.map(batch => ({ id: batch.id, productName: batch.product.name, sku: batch.product.sku, batchNumber: batch.batchNumber, quantity: batch.quantity.toString(), expiryDate: batch.expiryDate })),
     latestSales: latestSales.map(sale => ({
       id: sale.id, receiptNumber: sale.receiptNumber, createdAt: sale.createdAt,
       customerName: sale.customer?.fullName ?? "Client comptoir",
