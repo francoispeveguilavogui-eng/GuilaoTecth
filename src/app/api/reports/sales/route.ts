@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
+import { Prisma, PaymentMethod } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireRole, type AppRole } from "@/lib/require-role";
 
@@ -19,17 +19,16 @@ export async function GET(request: Request) {
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to || to.getTime() - from.getTime() > 366 * 24 * 60 * 60 * 1000) {
     return NextResponse.json({ error: "Période invalide (maximum 366 jours)." }, { status: 400 });
   }
-  if (paymentMethod && !Object.values(Prisma.PaymentMethod ?? {}).includes(paymentMethod as never)) {
-    // The generated enum is validated in the query below; reject unexpected values.
-    const valid = ["CASH","CARD","MOBILE_MONEY","BANK_TRANSFER","INSURANCE","CREDIT","OTHER"];
-    if (!valid.includes(paymentMethod)) return NextResponse.json({ error: "Mode de paiement invalide." }, { status: 400 });
+  const validMethods = Object.values(PaymentMethod);
+  if (paymentMethod && !validMethods.includes(paymentMethod as PaymentMethod)) {
+    return NextResponse.json({ error: "Mode de paiement invalide." }, { status: 400 });
   }
 
   const where: Prisma.SaleWhereInput = {
     status: "COMPLETED",
     createdAt: { gte: from, lte: to },
     ...(cashierId ? { cashierId } : {}),
-    ...(paymentMethod ? { paymentMethod: paymentMethod as Prisma.EnumPaymentMethodFilter["equals"] } : {}),
+    ...(paymentMethod ? { paymentMethod: paymentMethod as PaymentMethod } : {}),
   };
 
   const [sales, aggregate, byCashier, byPaymentMethod, cashiers] = await Promise.all([
