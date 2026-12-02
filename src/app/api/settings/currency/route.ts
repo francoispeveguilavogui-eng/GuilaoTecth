@@ -51,23 +51,42 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Monnaie non prise en charge." }, { status: 400 });
   }
 
-  const settings = await prisma.appSettings.upsert({
-    where: { id: "main" },
-    create: {
-      id: "main",
-      storeName: "GuilaoTecth",
-      currencyCode: currency.code,
-      currencySymbol: currency.symbol,
-      currencyDigits: currency.digits,
-    },
-    update: {
-      currencyCode: currency.code,
-      currencySymbol: currency.symbol,
-      currencyDigits: currency.digits,
-    },
-  });
+  const current = await prisma.appSettings.findUnique({ where: { id: "main" } });
+  if (current?.currencyCode !== currency.code) {
+    // Product prices do not carry a separate currency field. Changing the
+    // store currency after financial records exist would silently reinterpret
+    // inventory prices, so lock the denomination until a reviewed conversion
+    // workflow is implemented.
+    const [saleCount, purchaseCount] = await Promise.all([
+      prisma.sale.count(),
+      prisma.purchase.count(),
+    ]);
+    if (saleCount > 0 || purchaseCount > 0) {
+      return NextResponse.json({
+        error: "La monnaie est verrouillée après la première vente ou réception d’achat. Une conversion contrôlée sera nécessaire pour la changer.",
+      }, { status: 409 });
+    }
+  }
 
-  await prisma.auditLog.create({ data: { actorId: access.userId, action: "UPDATE_CURRENCY", entity: "AppSettings", entityId: "main", details: { currencyCode: settings.currencyCode } } });
+  const settings = await prisma.$transaction(async tx => {
+    const saved = await tx.appSettings.upsert({
+      where: { id: "main" },
+      create: {
+        id: "main",
+        storeName: "GuilaoTecth",
+        currencyCode: currency.code,
+        currencySymbol: currency.symbol,
+        currencyDigits: currency.digits,
+      },
+      update: {
+        currencyCode: currency.code,
+        currencySymbol: currency.symbol,
+        currencyDigits: currency.digits,
+      },
+    });
+    await tx.auditLog.create({ data: { actorId: access.userId, action: "UPDATE_CURRENCY", entity: "AppSettings", entityId: "main", details: { currencyCode: saved.currencyCode } } });
+    return saved;
+  });
 
   return NextResponse.json({
     currencyCode: settings.currencyCode,
