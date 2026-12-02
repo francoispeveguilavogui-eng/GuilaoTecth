@@ -1,0 +1,146 @@
+import { NextResponse } from "next/server";
+import { PaymentMethod, Prisma, SaleStatus } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { prisma } from "@/lib/db";
+import { requireRole, type AppRole } from "@/lib/require-role";
+
+const staff: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST", "CASHIER"];
+const managers: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST"];
+const methods = Object.values(PaymentMethod);
+
+type SaleRequestItem = { productId?: unknown; quantity?: unknown };
+function validQty(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 100000;
+}
+
+export async function GET() {
+  const access = await requireRole(staff);
+  if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+  const sales = await prisma.sale.findMany({
+    take: 50, orderBy: { createdAt: "desc" },
+    include: { items: { include: { product: { select: { name: true, sku: true } } } } },
+  });
+  return NextResponse.json(sales);
+}
+
+export async function POST(request: Request) {
+  const access = await requireRole(staff);
+  if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+  let body: Record<string, unknown>;
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: "JSON invalide." }, { status: 400 });
+  }
+  if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) {
+    return NextResponse.json({ error: "La vente doit contenir entre 1 et 100 lignes." }, { status: 400 });
+  }
+  const items = body.items as SaleRequestItem[];
+  if (items.some(item => typeof item.productId !== "string" || !validQty(item.quantity))) {
+    return NextResponse.json({ error: "Produit ou quantité invalide." }, { status: 400 });
+  }
+  const paymentMethod = body.paymentMethod;
+  if (typeof paymentMethod !== "string" || !methods.includes(paymentMethod as PaymentMethod)) {
+    return NextResponse.json({ error: "Mode de paiement invalide." }, { status: 400 });
+  }
+  const discount = body.discount ?? 0;
+  if (typeof discount !== "number" || !Number.isFinite(discount) || discount < 0) {
+    return NextResponse.json({ error: "Remise invalide." }, { status: 400 });
+  }
+  const customerId = typeof body.customerId === "string" && body.customerId ? body.customerId : null;
+
+  try {
+    const sale = await prisma.$transaction(async tx => {
+      const settings = await tx.appSettings.findUnique({ where: { id: "main" } });
+      if (!settings) throw new Error("APP_SETTINGS_MISSING");
+      if (customerId && !(await tx.customer.findUnique({ where: { id: customerId } }))) {
+        throw new Error("CUSTOMER_NOT_FOUND");
+      }
+
+      // Merge duplicate product lines before stock deduction to prevent over-selling.
+      const quantities = new Map<string, number>();
+      for (const item of items) {
+        const id = item.productId as string;
+        quantities.set(id, (quantities.get(id) || 0) + (item.quantity as number));
+      }
+
+      const productLines: Array<{ productId: string; quantity: number; unitPrice: Prisma.Decimal; batches: Array<{ id: string; quantity: Prisma.Decimal; expiryDate: Date | null; createdAt: Date }> }> = [];
+      let subtotalCents = 0;
+
+      for (const [productId, quantity] of quantities) {
+        const product = await tx.product.findUnique({
+          where: { id: productId },
+          include: { batches: { where: { quantity: { gt: 0 } }, orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }] } },
+        });
+        if (!product || product.status !== "ACTIVE") throw new Error("PRODUCT_NOT_FOUND");
+        const unitPrice = new Prisma.Decimal(product.sellingPrice);
+        const lineCents = Math.round(unitPrice.toNumber() * 100 * quantity);
+        subtotalCents += lineCents;
+        productLines.push({ productId, quantity, unitPrice, batches: product.batches });
+      }
+
+      const discountCents = Math.round(discount * 100);
+      if (discountCents > subtotalCents) throw new Error("DISCOUNT_TOO_LARGE");
+      const totalCents = subtotalCents - discountCents;
+      const sale = await tx.sale.create({
+        data: {
+          receiptNumber: `GT-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomUUID().slice(0, 8).toUpperCase()}`,
+          status: SaleStatus.COMPLETED,
+          customerId,
+          cashierId: access.userId,
+          subtotal: new Prisma.Decimal((subtotalCents / 100).toFixed(2)),
+          discount: new Prisma.Decimal((discountCents / 100).toFixed(2)),
+          total: new Prisma.Decimal((totalCents / 100).toFixed(2)),
+          currencyCode: settings.currencyCode,
+          paymentMethod: paymentMethod as PaymentMethod,
+        },
+      });
+
+      for (const line of productLines) {
+        let remaining = Math.round(line.quantity * 1000);
+        for (const batch of line.batches) {
+          if (remaining <= 0) break;
+          const available = Math.max(0, Math.round(batch.quantity.toNumber() * 1000));
+          const take = Math.min(remaining, available);
+          if (take <= 0) continue;
+          const changed = await tx.productBatch.updateMany({
+            where: { id: batch.id, quantity: { gte: new Prisma.Decimal((take / 1000).toFixed(3)) } },
+            data: { quantity: { decrement: new Prisma.Decimal((take / 1000).toFixed(3)) } },
+          });
+          if (changed.count !== 1) throw new Error("STOCK_CONFLICT");
+          await tx.saleItem.create({
+            data: {
+              saleId: sale.id, productId: line.productId, batchId: batch.id,
+              quantity: new Prisma.Decimal((take / 1000).toFixed(3)),
+              unitPrice: line.unitPrice,
+              discount: new Prisma.Decimal(0),
+              lineTotal: new Prisma.Decimal((Math.round(line.unitPrice.toNumber() * 100 * (take / 1000)) / 100).toFixed(2)),
+            },
+          });
+          remaining -= take;
+        }
+        if (remaining > 0) throw new Error("INSUFFICIENT_STOCK");
+      }
+
+      return tx.sale.findUniqueOrThrow({
+        where: { id: sale.id },
+        include: { items: { include: { product: { select: { name: true, sku: true } } } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 });
+
+    return NextResponse.json(sale, { status: 201 });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    const known: Record<string, [number, string]> = {
+      PRODUCT_NOT_FOUND: [404, "Un produit est introuvable ou inactif."],
+      CUSTOMER_NOT_FOUND: [404, "Client introuvable."],
+      DISCOUNT_TOO_LARGE: [400, "La remise dépasse le sous-total."],
+      INSUFFICIENT_STOCK: [409, "Stock insuffisant pour finaliser cette vente."],
+      STOCK_CONFLICT: [409, "Le stock a changé simultanément. Recommencez la vente."],
+      APP_SETTINGS_MISSING: [503, "Paramètres de la pharmacie indisponibles."],
+    };
+    if (known[code]) return NextResponse.json({ error: known[code][1] }, { status: known[code][0] });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return NextResponse.json({ error: "Conflit de stock concurrent. Réessayez la vente." }, { status: 409 });
+    }
+    throw error;
+  }
+}
