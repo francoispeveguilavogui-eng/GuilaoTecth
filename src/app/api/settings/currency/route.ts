@@ -17,8 +17,6 @@ export async function GET() {
     return NextResponse.json({ error: "Paramètres introuvables." }, { status: 503 });
   }
 
-  await prisma.auditLog.create({ data: { actorId: access.userId, action: "UPDATE_CURRENCY", entity: "AppSettings", entityId: "main", details: { currencyCode: settings.currencyCode } } });
-
   return NextResponse.json({
     currencyCode: settings.currencyCode,
     currencySymbol: settings.currencySymbol,
@@ -68,6 +66,8 @@ export async function PATCH(request: Request) {
       currencyDigits: currency.digits,
     },
   });
+
+  await prisma.auditLog.create({ data: { actorId: access.userId, action: "UPDATE_CURRENCY", entity: "AppSettings", entityId: "main", details: { currencyCode: settings.currencyCode } } });
 
   return NextResponse.json({
     currencyCode: settings.currencyCode,
