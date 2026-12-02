@@ -34,13 +34,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Nom, e-mail, mot de passe de 12 caractères minimum et rôle valide requis." }, { status: 400 });
   }
   try {
+    // Create with Better Auth's default staff role. Role assignment is done
+    // only after our server-side actor/target policy has validated it.
     const created = await auth.api.createUser({
-      body: { email, password, name: fullName, role: role as AppRole },
+      body: { email, password, name: fullName },
       headers: await headers(),
     });
     const userId = created.user.id;
     await prisma.$transaction(async tx => {
-      await tx.user.update({ where: { id: userId }, data: { isActive: true } });
+      await tx.user.update({ where: { id: userId }, data: { isActive: true, role } });
       await tx.auditLog.create({ data: { actorId: access.userId, action: "USER_CREATED", entity: "User", entityId: userId, details: { email, role } } });
     });
     return NextResponse.json({ id: userId, fullName, email, role, isActive: true }, { status: 201 });
