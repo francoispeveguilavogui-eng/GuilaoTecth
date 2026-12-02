@@ -38,12 +38,16 @@ export async function POST(request: Request) {
   const product = await prisma.product.findUnique({ where: { id: productId } });
   if (!product || product.status !== "ACTIVE") return NextResponse.json({ error: "Produit actif introuvable." }, { status: 404 });
   try {
-    const batch = await prisma.productBatch.create({
-      data: {
-        productId, batchNumber, expiryDate,
-        quantity: new Prisma.Decimal(quantity),
-        purchaseCost: new Prisma.Decimal(purchaseCost),
-      },
+    const batch = await prisma.$transaction(async tx => {
+      const created = await tx.productBatch.create({
+        data: {
+          productId, batchNumber, expiryDate,
+          quantity: new Prisma.Decimal(quantity),
+          purchaseCost: new Prisma.Decimal(purchaseCost),
+        },
+      });
+      await tx.auditLog.create({ data: { actorId: access.userId, action: "STOCK_IN", entity: "ProductBatch", entityId: created.id, details: { productId, batchNumber, quantity } } });
+      return created;
     });
     return NextResponse.json(batch, { status: 201 });
   } catch (error) {
