@@ -27,10 +27,22 @@ export async function POST(request: Request) {
   const session = await prisma.cashSession.findFirst({ where: { cashierId: access.userId, closedAt: null } });
   if (!session) return NextResponse.json({ error: "Ouvrez d’abord une session de caisse." }, { status: 409 });
 
-  const movement = await prisma.$transaction(async tx => {
-    const created = await tx.cashMovement.create({ data: { cashSessionId: session.id, type, amount: new Prisma.Decimal(amount), note } });
-    await tx.auditLog.create({ data: { actorId: access.userId, action: type === "IN" ? "CASH_DEPOSIT" : "CASH_WITHDRAWAL", entity: "CashMovement", entityId: created.id, details: { amount, note } } });
-    return created;
-  });
-  return NextResponse.json(movement, { status: 201 });
+  try {
+    const movement = await prisma.$transaction(async tx => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "CashSession" WHERE "id" = ${session.id} AND "cashierId" = ${access.userId} AND "closedAt" IS NULL FOR UPDATE`;
+      if (!locked.length) throw new Error("CASH_SESSION_REQUIRED");
+      const created = await tx.cashMovement.create({ data: { cashSessionId: session.id, type, amount: new Prisma.Decimal(amount), note } });
+      await tx.auditLog.create({ data: { actorId: access.userId, action: type === "IN" ? "CASH_DEPOSIT" : "CASH_WITHDRAWAL", entity: "CashMovement", entityId: created.id, details: { amount, note } } });
+      return created;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 10000 });
+    return NextResponse.json(movement, { status: 201 });
+  } catch (error) {
+    if (error instanceof Error && error.message === "CASH_SESSION_REQUIRED") {
+      return NextResponse.json({ error: "La caisse a été clôturée. Ouvrez une nouvelle session." }, { status: 409 });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return NextResponse.json({ error: "Mouvement de caisse simultané. Réessayez." }, { status: 409 });
+    }
+    throw error;
+  }
 }
