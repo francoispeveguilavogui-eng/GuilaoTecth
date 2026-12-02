@@ -33,6 +33,22 @@ export default function PosClient() {
     }).catch(() => setMessage("Impossible de charger les données du point de vente."));
   }, []);
 
+  // Search the full catalogue on the server instead of restricting the cashier
+  // to the first 100 products loaded at startup (barcode scanners use this too).
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/products?limit=100&q=${encodeURIComponent(query)}`, { signal: controller.signal });
+        const data = await response.json();
+        if (response.ok) setProducts(data.items || []);
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) setMessage("Recherche produit indisponible.");
+      }
+    }, 220);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query]);
+
   const filtered = useMemo(() => products.filter(p => [p.name,p.sku,p.barcode||""].some(v => v.toLowerCase().includes(query.toLowerCase())) && p.stockQuantity > 0).slice(0, 40), [products,query]);
   const total = cart.reduce((sum,line) => sum + Math.round(Number(line.product.sellingPrice) * 100 * line.quantity), 0);
   const money = (cents: number) => (cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: currency.digits, maximumFractionDigits: currency.digits }) + " " + currency.symbol;
