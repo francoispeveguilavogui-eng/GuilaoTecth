@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { admin } from "better-auth/plugins";
+import { ac, roles } from "@/lib/auth-permissions";
 import { prisma } from "@/lib/db";
 
 export const auth = betterAuth({
@@ -33,6 +34,8 @@ export const auth = betterAuth({
   },
   plugins: [
     admin({
+      ac,
+      roles,
       defaultRole: "CASHIER",
       adminRoles: ["OWNER", "ADMIN"],
     }),
