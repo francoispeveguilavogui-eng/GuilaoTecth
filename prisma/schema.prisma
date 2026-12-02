@@ -65,6 +65,7 @@ model User {
   cashSessions  CashSession[]
   sessions      Session[]
   accounts      Account[]
+  auditLogs     AuditLog[]
 }
 
 model Session {
@@ -225,4 +226,17 @@ model CashMovement {
   amount        Decimal       @db.Decimal(14, 2)
   note          String?
   createdAt     DateTime      @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String   @db.VarChar(80)
+  entity    String   @db.VarChar(80)
+  entityId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+  @@index([actorId, createdAt])
 }
