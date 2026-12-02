@@ -66,8 +66,19 @@ export async function PATCH(request: Request) {
   if (userId === access.userId && body.isActive === false) {
     return NextResponse.json({ error: "Vous ne pouvez pas désactiver votre propre compte." }, { status: 400 });
   }
-  const target = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+  const target = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
   if (!target) return NextResponse.json({ error: "Utilisateur introuvable." }, { status: 404 });
+  // A regular ADMIN must never be able to modify an OWNER, even by changing
+  // isActive alone. Owner-level account control stays with an OWNER.
+  if (target.role === "OWNER" && access.role !== "OWNER") {
+    return NextResponse.json({ error: "Seul un propriétaire peut modifier un compte OWNER." }, { status: 403 });
+  }
+  if (target.role === "OWNER" && body.isActive === false) {
+    const activeOwners = await prisma.user.count({ where: { role: "OWNER", isActive: true } });
+    if (target.isActive && activeOwners <= 1) {
+      return NextResponse.json({ error: "Impossible de désactiver le dernier propriétaire actif." }, { status: 409 });
+    }
+  }
   if (body.role !== undefined) {
     const allowedRoles = access.role === "OWNER" ? [...staffRoles, "OWNER"] : staffRoles;
     if (typeof body.role !== "string" || !allowedRoles.includes(body.role as AppRole)) {
