@@ -16,19 +16,6 @@ const currencies = [
   { code: 'EUR', label: 'Euro', symbol: '€', digits: 2 },
   { code: 'USD', label: 'Dollar américain', symbol: '$', digits: 2 },
 ];
-const stats = [
-  { label: 'Ventes du jour', amount: 1284500, note: '+12,8 % vs hier', icon: '↗' },
-  { label: 'Transactions', amount: 86, note: 'Tickets validés', icon: '▤' },
-  { label: 'Produits en alerte', amount: 12, note: 'Stock faible', icon: '!' },
-  { label: 'Lots à péremption', amount: 7, note: 'À vérifier prochainement', icon: '◷' },
-];
-const sales = [
-  ['VT-2026-0086', '08:42', 'Mamadou Diallo', '86 000', 'Payée'],
-  ['VT-2026-0085', '08:35', 'Client comptoir', '24 500', 'Payée'],
-  ['VT-2026-0084', '08:19', 'Aïssatou Camara', '132 000', 'Payée'],
-  ['VT-2026-0083', '08:07', 'Client comptoir', '18 000', 'Payée'],
-];
-
 export default function Home() {
   const router = useRouter();
   const [currencyCode, setCurrencyCode] = useState('GNF');
@@ -37,9 +24,19 @@ export default function Home() {
   const [currencyLoading, setCurrencyLoading] = useState(true);
   const [currencySaving, setCurrencySaving] = useState(false);
   const [currencyMessage, setCurrencyMessage] = useState('');
+  const [summary, setSummary] = useState<any>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
+    fetch('/api/dashboard')
+      .then(async response => {
+        if (!response.ok) throw new Error('Dashboard indisponible.');
+        return response.json();
+      })
+      .then(data => { if (!cancelled) setSummary(data); })
+      .catch(() => { if (!cancelled) setCurrencyMessage('Les indicateurs réels ne sont pas disponibles.'); })
+      .finally(() => { if (!cancelled) setSummaryLoading(false); });
     fetch('/api/settings/currency')
       .then(async response => {
         if (!response.ok) throw new Error('Impossible de charger les paramètres.');
@@ -81,6 +78,13 @@ export default function Home() {
       setCurrencySaving(false);
     }
   }
+  const stats = [
+    { label: 'Ventes du jour', amount: Number(summary?.totalToday || 0), note: summaryLoading ? 'Chargement…' : 'Montant encaissé aujourd’hui', icon: '↗' },
+    { label: 'Transactions', amount: Number(summary?.salesToday || 0), note: 'Tickets validés aujourd’hui', icon: '▤' },
+    { label: 'Produits en alerte', amount: Number(summary?.lowStock || 0), note: 'Stock au seuil minimum', icon: '!' },
+    { label: 'Lots à péremption', amount: Number(summary?.expiringBatches || 0), note: 'Péremption dans les 30 jours', icon: '◷' },
+  ];
+  const sales = summary?.latestSales ?? [];
   const currency = currencies.find(c => c.code === currencyCode) ?? currencies[0];
   const money = useMemo(() => (value: number) => new Intl.NumberFormat('fr-FR', { minimumFractionDigits: currency.digits, maximumFractionDigits: currency.digits }).format(value) + ' ' + currency.symbol, [currency]);
 
@@ -97,9 +101,9 @@ export default function Home() {
         <div className="page-content">
           <div className="welcome-row"><div><div className="eyebrow">MERCREDI 02 DÉCEMBRE 2026</div><h1>Vue d’ensemble</h1><p className="subtitle">Suivez l’activité et les indicateurs de votre pharmacie.</p></div><div className="welcome-actions"><button className="button secondary" onClick={() => setSettingsOpen(true)}>⚙ Paramètres</button><button className="button primary" onClick={() => router.push('/pos')}>＋ Nouvelle vente</button></div></div>
           <div className="stats-grid">{stats.map((s,i) => <article className="stat-card" key={s.label}><div className="stat-head"><span>{s.label}</span><span className={`stat-icon stat-${i}`}>{s.icon}</span></div><div className="stat-value">{i === 0 ? money(s.amount) : s.amount.toLocaleString('fr-FR')}</div><div className={`stat-note ${i === 0 ? 'positive' : i > 1 ? 'warning' : ''}`}>{i === 0 && <span>↗ </span>}{s.note}</div></article>)}</div>
-          <div className="content-grid"><section className="panel sales-panel"><div className="panel-heading"><div><h2>Dernières ventes</h2><p>Les transactions récentes de votre pharmacie</p></div><button className="text-button" onClick={() => setActive('Ventes')}>Voir toutes les ventes <span>→</span></button></div><div className="table-wrap"><table><thead><tr><th>N° DE VENTE</th><th>HEURE</th><th>CLIENT</th><th>MONTANT</th><th>STATUT</th></tr></thead><tbody>{sales.map(s => <tr key={s[0]}><td className="receipt">{s[0]}</td><td>{s[1]}</td><td>{s[2]}</td><td className="amount">{money(Number(s[3].replaceAll(' ','')))}</td><td><span className="status">● {s[4]}</span></td></tr>)}</tbody></table></div><div className="panel-footer"><span>Affichage des 4 dernières transactions</span><button onClick={() => setActive('Ventes')}>Consulter l’historique →</button></div></section>
+          <div className="content-grid"><section className="panel sales-panel"><div className="panel-heading"><div><h2>Dernières ventes</h2><p>Les transactions récentes de votre pharmacie</p></div><button className="text-button" onClick={() => setActive('Ventes')}>Voir toutes les ventes <span>→</span></button></div><div className="table-wrap"><table><thead><tr><th>N° DE VENTE</th><th>HEURE</th><th>CLIENT</th><th>MONTANT</th><th>STATUT</th></tr></thead><tbody>{sales.map((s: any) => <tr key={s.id}><td className="receipt">{s.receiptNumber}</td><td>{new Date(s.createdAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</td><td>{s.customerName}</td><td className="amount">{money(Number(s.total))} <small>{s.currencyCode}</small></td><td><span className="status">● Payée</span></td></tr>)}</tbody></table></div><div className="panel-footer"><span>{summaryLoading ? 'Chargement des transactions…' : `Affichage des ${sales.length} dernières transactions`}</span><button onClick={() => setActive('Ventes')}>Consulter l’historique →</button></div></section>
           <section className="panel quick-panel"><div className="panel-heading"><div><h2>Actions rapides</h2><p>Accédez aux opérations courantes</p></div></div><div className="quick-list"><button onClick={() => router.push('/pos')}><span className="quick-icon green">▣</span><span><b>Nouvelle vente</b><small>Créer un ticket de caisse</small></span><span className="quick-arrow">→</span></button><button onClick={() => router.push('/products')}><span className="quick-icon blue">＋</span><span><b>Ajouter un produit</b><small>Enregistrer un article</small></span><span className="quick-arrow">→</span></button><button onClick={() => setActive('Caisses')}><span className="quick-icon orange">▤</span><span><b>Gérer les caisses</b><small>Ouverture et clôture</small></span><span className="quick-arrow">→</span></button><button onClick={() => setActive('Rapports')}><span className="quick-icon purple">▥</span><span><b>Voir les rapports</b><small>Analyser les performances</small></span><span className="quick-arrow">→</span></button></div></section></div>
-          <div className="bottom-grid"><section className="panel"><div className="panel-heading"><div><h2>Évolution des ventes</h2><p>Performance sur les 7 derniers jours</p></div><select className="period-select" aria-label="Période"><option>Cette semaine</option><option>Ce mois</option></select></div><div className="chart-area"><div className="chart-y"><span>1,5 M</span><span>1,0 M</span><span>500 k</span><span>0</span></div><div className="chart"><div className="chart-lines"><i/><i/><i/><i/></div><svg viewBox="0 0 600 150" preserveAspectRatio="none" aria-label="Graphique indicatif des ventes"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#1c9b70" stopOpacity=".20"/><stop offset="100%" stopColor="#1c9b70" stopOpacity="0"/></linearGradient></defs><path d="M0 112 C40 100 48 78 86 89 S142 120 172 82 S230 55 258 68 S310 101 344 60 S400 72 430 38 S500 55 520 25 S570 40 600 12 L600 150 L0 150 Z" fill="url(#area)"/><path d="M0 112 C40 100 48 78 86 89 S142 120 172 82 S230 55 258 68 S310 101 344 60 S400 72 430 38 S500 55 520 25 S570 40 600 12" fill="none" stroke="#1c9b70" strokeWidth="3" strokeLinecap="round"/></svg><div className="chart-x"><span>Jeu.</span><span>Ven.</span><span>Sam.</span><span>Dim.</span><span>Lun.</span><span>Mar.</span><span>Mer.</span></div></div></div></section><section className="panel alert-panel"><div className="panel-heading"><div><h2>Alertes de stock</h2><p>Produits nécessitant votre attention</p></div><span className="alert-badge">12</span></div><div className="alert-list"><div><span className="alert-dot red"/><span><b>Stock critique</b><small>Amoxicilline 500 mg</small></span><strong>3 unités</strong></div><div><span className="alert-dot amber"/><span><b>Stock faible</b><small>Paracétamol 1 g</small></span><strong>8 unités</strong></div><div><span className="alert-dot amber"/><span><b>À réapprovisionner</b><small>Vitamine C 1000 mg</small></span><strong>5 unités</strong></div></div><button className="alert-link" onClick={() => setActive('Produits & stock')}>Voir toutes les alertes →</button></section></div>
+          <div className="bottom-grid"><section className="panel"><div className="panel-heading"><div><h2>Évolution des ventes</h2><p>Performance sur les 7 derniers jours</p></div><select className="period-select" aria-label="Période"><option>Cette semaine</option><option>Ce mois</option></select></div><div className="chart-area"><div className="chart-y"><span>1,5 M</span><span>1,0 M</span><span>500 k</span><span>0</span></div><div className="chart"><div className="chart-lines"><i/><i/><i/><i/></div><svg viewBox="0 0 600 150" preserveAspectRatio="none" aria-label="Graphique indicatif des ventes"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#1c9b70" stopOpacity=".20"/><stop offset="100%" stopColor="#1c9b70" stopOpacity="0"/></linearGradient></defs><path d="M0 112 C40 100 48 78 86 89 S142 120 172 82 S230 55 258 68 S310 101 344 60 S400 72 430 38 S500 55 520 25 S570 40 600 12 L600 150 L0 150 Z" fill="url(#area)"/><path d="M0 112 C40 100 48 78 86 89 S142 120 172 82 S230 55 258 68 S310 101 344 60 S400 72 430 38 S500 55 520 25 S570 40 600 12" fill="none" stroke="#1c9b70" strokeWidth="3" strokeLinecap="round"/></svg><div className="chart-x"><span>Jeu.</span><span>Ven.</span><span>Sam.</span><span>Dim.</span><span>Lun.</span><span>Mar.</span><span>Mer.</span></div></div></div></section><section className="panel alert-panel"><div className="panel-heading"><div><h2>Alertes de stock</h2><p>Produits nécessitant votre attention</p></div><span className="alert-badge">{summary?.lowStock ?? '—'}</span></div><div className="alert-list">{(summary?.lowStockProducts ?? []).map((p: any) => <div key={p.id}><span className="alert-dot amber"/><span><b>Stock faible</b><small>{p.name} · {p.sku}</small></span><strong>{p.stock} unités</strong></div>)}{!(summary?.lowStockProducts?.length) && <p className="empty-state">{summaryLoading ? 'Chargement des alertes…' : 'Aucun produit au seuil de stock.'}</p>}</div><button className="alert-link" onClick={() => router.push('/products')}>Voir toutes les alertes →</button></section></div>
           <footer className="footer"><span>© 2026 GuilaoTecth</span><span>Gestion de pharmacie <i>•</i> Version initiale</span></footer>
         </div>
       </main>
