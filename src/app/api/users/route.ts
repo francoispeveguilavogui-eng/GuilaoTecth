@@ -66,41 +66,48 @@ export async function PATCH(request: Request) {
   if (userId === access.userId && body.isActive === false) {
     return NextResponse.json({ error: "Vous ne pouvez pas désactiver votre propre compte." }, { status: 400 });
   }
-  const target = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
-  if (!target) return NextResponse.json({ error: "Utilisateur introuvable." }, { status: 404 });
-  // A regular ADMIN must never be able to modify an OWNER, even by changing
-  // isActive alone. Owner-level account control stays with an OWNER.
-  if (target.role === "OWNER" && access.role !== "OWNER") {
-    return NextResponse.json({ error: "Seul un propriétaire peut modifier un compte OWNER." }, { status: 403 });
-  }
-  if (target.role === "OWNER" && body.isActive === false) {
-    const activeOwners = await prisma.user.count({ where: { role: "OWNER", isActive: true } });
-    if (target.isActive && activeOwners <= 1) {
-      return NextResponse.json({ error: "Impossible de désactiver le dernier propriétaire actif." }, { status: 409 });
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const target = await tx.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
+      if (!target) throw new Error("USER_NOT_FOUND");
+      // Only an OWNER may modify another OWNER, including activation state.
+      if (target.role === "OWNER" && access.role !== "OWNER") throw new Error("OWNER_PROTECTED");
+      const removesOwner = target.role === "OWNER" &&
+        (body.isActive === false || (typeof body.role === "string" && body.role !== "OWNER"));
+      if (removesOwner && target.isActive) {
+        const activeOwners = await tx.user.count({ where: { role: "OWNER", isActive: true } });
+        if (activeOwners <= 1) throw new Error("LAST_ACTIVE_OWNER");
+      }
+
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: {
+          ...(typeof body.role === "string" ? { role: body.role } : {}),
+          ...(typeof body.isActive === "boolean" ? { isActive: body.isActive } : {}),
+        },
+        select: { id: true, fullName: true, email: true, role: true, isActive: true },
+      });
+      if (body.isActive === false || body.role !== undefined) await tx.session.deleteMany({ where: { userId } });
+      await tx.auditLog.create({
+        data: {
+          actorId: access.userId,
+          action: body.isActive === false ? "USER_DISABLED" : body.isActive === true ? "USER_ENABLED" : "USER_ROLE_CHANGED",
+          entity: "User",
+          entityId: userId,
+          details: { role: user.role, isActive: user.isActive },
+        },
+      });
+      return user;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 10000 });
+    return NextResponse.json(updated);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code === "USER_NOT_FOUND") return NextResponse.json({ error: "Utilisateur introuvable." }, { status: 404 });
+    if (code === "OWNER_PROTECTED") return NextResponse.json({ error: "Seul un propriétaire peut modifier un compte OWNER." }, { status: 403 });
+    if (code === "LAST_ACTIVE_OWNER") return NextResponse.json({ error: "Impossible de retirer le dernier propriétaire actif." }, { status: 409 });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return NextResponse.json({ error: "Modification simultanée des comptes. Réessayez." }, { status: 409 });
     }
+    throw error;
   }
-  if (body.role !== undefined) {
-    const allowedRoles = access.role === "OWNER" ? [...staffRoles, "OWNER"] : staffRoles;
-    if (typeof body.role !== "string" || !allowedRoles.includes(body.role as AppRole)) {
-      return NextResponse.json({ error: "Rôle non autorisé." }, { status: 400 });
-    }
-    if (target.role === "OWNER" && body.role !== "OWNER") {
-      const owners = await prisma.user.count({ where: { role: "OWNER", isActive: true } });
-      if (owners <= 1) return NextResponse.json({ error: "Impossible de retirer le dernier propriétaire actif." }, { status: 409 });
-    }
-  }
-  if (typeof body.isActive !== "boolean" && body.isActive !== undefined) {
-    return NextResponse.json({ error: "État de compte invalide." }, { status: 400 });
-  }
-  const updated = await prisma.$transaction(async tx => {
-    const user = await tx.user.update({
-      where: { id: userId },
-      data: { ...(typeof body.role === "string" ? { role: body.role } : {}), ...(typeof body.isActive === "boolean" ? { isActive: body.isActive } : {}) },
-      select: { id: true, fullName: true, email: true, role: true, isActive: true },
-    });
-    if (body.isActive === false || body.role !== undefined) await tx.session.deleteMany({ where: { userId } });
-    await tx.auditLog.create({ data: { actorId: access.userId, action: body.isActive === false ? "USER_DISABLED" : body.isActive === true ? "USER_ENABLED" : "USER_ROLE_CHANGED", entity: "User", entityId: userId, details: { role: user.role, isActive: user.isActive } } });
-    return user;
-  });
-  return NextResponse.json(updated);
 }
