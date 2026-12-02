@@ -46,6 +46,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Les remises seront activées après l'ajout des règles de validation et d'audit." }, { status: 400 });
   }
   const customerId = typeof body.customerId === "string" && body.customerId ? body.customerId : null;
+  if ((paymentMethod === PaymentMethod.CREDIT || paymentMethod === PaymentMethod.INSURANCE) && !customerId) {
+    return NextResponse.json({ error: "Un client doit être associé aux ventes à crédit ou assurance." }, { status: 400 });
+  }
 
   try {
     const sale = await prisma.$transaction(async tx => {
