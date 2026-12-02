@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
-type Product = { id: string; sku: string; name: string; sellingPrice: string; stockQuantity: number; unit: string };
+type Product = { id: string; sku: string; barcode: string | null; name: string; sellingPrice: string; stockQuantity: number; unit: string };
 type CartLine = { product: Product; quantity: number };
 type Sale = { id: string; receiptNumber: string; total: string; currencyCode: string; createdAt: string; items: Array<{ product: { name: string }; quantity: string; lineTotal: string }> };
 type Customer = { id: string; fullName: string; phone: string | null };
@@ -33,7 +33,7 @@ export default function PosClient() {
     }).catch(() => setMessage("Impossible de charger les données du point de vente."));
   }, []);
 
-  const filtered = useMemo(() => products.filter(p => [p.name,p.sku].some(v => v.toLowerCase().includes(query.toLowerCase())) && p.stockQuantity > 0).slice(0, 40), [products,query]);
+  const filtered = useMemo(() => products.filter(p => [p.name,p.sku,p.barcode||""].some(v => v.toLowerCase().includes(query.toLowerCase())) && p.stockQuantity > 0).slice(0, 40), [products,query]);
   const total = cart.reduce((sum,line) => sum + Math.round(Number(line.product.sellingPrice) * 100 * line.quantity), 0);
   const money = (cents: number) => (cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: currency.digits, maximumFractionDigits: currency.digits }) + " " + currency.symbol;
 
