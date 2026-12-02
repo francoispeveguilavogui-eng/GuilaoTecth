@@ -7,6 +7,7 @@ type Session = { id: string; openingAmount: string; openedAt: string; movements:
 
 export default function CashClient() {
   const [session, setSession] = useState<Session | null>(null);
+  const [currencySymbol, setCurrencySymbol] = useState("FG");
   const [opening, setOpening] = useState("0");
   const [counted, setCounted] = useState("");
   const [amount, setAmount] = useState("");
