@@ -48,6 +48,7 @@ export async function POST(request: Request) {
   const purchaseCost = body.purchaseCost;
   const expiryDate = body.expiryDate ? new Date(String(body.expiryDate)) : null;
   if (!productId || !batchNumber || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 ||
+      Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001 ||
       typeof purchaseCost !== "number" || !Number.isFinite(purchaseCost) || purchaseCost < 0 ||
       (expiryDate && Number.isNaN(expiryDate.getTime()))) {
     return NextResponse.json({ error: "Produit, lot, quantité et coût valides sont requis." }, { status: 400 });
