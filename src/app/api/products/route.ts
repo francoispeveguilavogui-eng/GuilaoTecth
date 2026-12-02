@@ -74,14 +74,18 @@ export async function POST(request: Request) {
   }
 
   try {
-    const product = await prisma.product.create({
-      data: {
-        sku, name, barcode: barcode || null, categoryId, unit: unit || "unit",
-        purchasePrice: new Prisma.Decimal(purchasePrice),
-        sellingPrice: new Prisma.Decimal(sellingPrice),
-        minimumStock: new Prisma.Decimal(minimumStock),
-      },
-      include: { category: true },
+    const product = await prisma.$transaction(async tx => {
+      const created = await tx.product.create({
+        data: {
+          sku, name, barcode: barcode || null, categoryId, unit: unit || "unit",
+          purchasePrice: new Prisma.Decimal(purchasePrice),
+          sellingPrice: new Prisma.Decimal(sellingPrice),
+          minimumStock: new Prisma.Decimal(minimumStock),
+        },
+        include: { category: true },
+      });
+      await tx.auditLog.create({ data: { actorId: access.userId, action: "CREATE", entity: "Product", entityId: created.id, details: { sku: created.sku, name: created.name } } });
+      return created;
     });
     return NextResponse.json(product, { status: 201 });
   } catch (error) {
