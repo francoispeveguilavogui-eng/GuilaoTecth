@@ -37,7 +37,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ sessi
     where: { cashierId: access.userId, paymentMethod: "CASH", status: "COMPLETED", createdAt: { gte: session.openedAt, lte: new Date() } },
     _sum: { total: true },
   });
-  const expected = Number(session.openingAmount) + movementsNet + Number(cashSales._sum.total || 0);
+  const expected = Number((Number(session.openingAmount) + movementsNet + Number(cashSales._sum.total || 0)).toFixed(settings.currencyDigits));
 
   const closed = await prisma.$transaction(async tx => {
     const result = await tx.cashSession.updateMany({
