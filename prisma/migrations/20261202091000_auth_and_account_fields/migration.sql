@@ -7,8 +7,11 @@ DO $$ BEGIN
   ) THEN
     ALTER TABLE "User" ALTER COLUMN "role" TYPE TEXT USING "role"::TEXT;
   END IF;
-END $$;
+END $;
 
+-- PostgreSQL retains the enum-typed default when converting the column; reset it to TEXT.
+ALTER TABLE "User" ALTER COLUMN "role" DROP DEFAULT;
+ALTER TABLE "User" ALTER COLUMN "role" SET DEFAULT 'CASHIER';
 ALTER TABLE "User" ALTER COLUMN "passwordHash" DROP NOT NULL;
 ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerified" BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "image" TEXT;
