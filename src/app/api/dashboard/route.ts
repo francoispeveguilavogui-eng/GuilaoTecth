@@ -16,8 +16,10 @@ export async function GET() {
   end.setDate(end.getDate() + 1);
   const expiryLimit = new Date(start);
   expiryLimit.setDate(expiryLimit.getDate() + 30);
+  const trendStart = new Date(start);
+  trendStart.setDate(trendStart.getDate() - 6);
 
-  const [salesToday, totalToday, productCount, products, expiringBatches, latestSales] = await Promise.all([
+  const [salesToday, totalToday, productCount, products, expiringBatches, latestSales, trendSales] = await Promise.all([
     prisma.sale.count({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } } }),
     prisma.sale.aggregate({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, _sum: { total: true } }),
     prisma.product.count({ where: { status: "ACTIVE" } }),
@@ -27,7 +29,21 @@ export async function GET() {
       where: { status: "COMPLETED" }, take: 5, orderBy: { createdAt: "desc" },
       include: { customer: { select: { fullName: true } }, items: { select: { id: true } } },
     }),
+    prisma.sale.findMany({ where: { status: "COMPLETED", createdAt: { gte: trendStart, lt: end } }, select: { createdAt: true, total: true } }),
   ]);
+
+  const trendMap = new Map<string, number>();
+  for (const sale of trendSales) {
+    const d = sale.createdAt;
+    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    trendMap.set(key, (trendMap.get(key) || 0) + Number(sale.total));
+  }
+  const salesTrend = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(trendStart);
+    day.setDate(day.getDate() + index);
+    const key = `${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,"0")}-${String(day.getDate()).padStart(2,"0")}`;
+    return { date: key, label: day.toLocaleDateString("fr-FR", { weekday: "short" }), total: (trendMap.get(key) || 0).toFixed(2) };
+  });
 
   const stockRows = products.map(product => {
     const stock = product.batches.reduce((sum, batch) => sum.add(batch.quantity), new Prisma.Decimal(0));
@@ -47,6 +63,7 @@ export async function GET() {
     productCount,
     lowStock,
     expiringBatches,
+    salesTrend,
     lowStockProducts,
     expiringSoon: expiringSoon.map(batch => ({ id: batch.id, productName: batch.product.name, sku: batch.product.sku, batchNumber: batch.batchNumber, quantity: batch.quantity.toString(), expiryDate: batch.expiryDate })),
     latestSales: latestSales.map(sale => ({
