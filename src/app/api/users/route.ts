@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       body: { email, password, name: fullName, role: role as AppRole },
       headers: await headers(),
     });
-    const userId = created.id;
+    const userId = created.user.id;
     await prisma.$transaction(async tx => {
       await tx.user.update({ where: { id: userId }, data: { isActive: true } });
       await tx.auditLog.create({ data: { actorId: access.userId, action: "USER_CREATED", entity: "User", entityId: userId, details: { email, role } } });
