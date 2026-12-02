@@ -1,0 +1,55 @@
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { requireRole, type AppRole } from "@/lib/require-role";
+
+const staff: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST", "CASHIER", "STOCK_MANAGER", "ACCOUNTANT"];
+const managers: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST", "STOCK_MANAGER"];
+
+export async function GET(request: Request) {
+  const access = await requireRole(staff);
+  if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+  const productId = new URL(request.url).searchParams.get("productId");
+  const batches = await prisma.productBatch.findMany({
+    where: productId ? { productId } : undefined,
+    include: { product: { select: { id: true, name: true, sku: true } } },
+    orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
+  });
+  return NextResponse.json(batches);
+}
+
+export async function POST(request: Request) {
+  const access = await requireRole(managers);
+  if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+  let body: Record<string, unknown>;
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: "JSON invalide." }, { status: 400 });
+  }
+  const productId = typeof body.productId === "string" ? body.productId : "";
+  const batchNumber = typeof body.batchNumber === "string" ? body.batchNumber.trim().slice(0, 80) : "";
+  const quantity = body.quantity;
+  const purchaseCost = body.purchaseCost;
+  const expiryDate = body.expiryDate ? new Date(String(body.expiryDate)) : null;
+  if (!productId || !batchNumber || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 ||
+      typeof purchaseCost !== "number" || !Number.isFinite(purchaseCost) || purchaseCost < 0 ||
+      (expiryDate && Number.isNaN(expiryDate.getTime()))) {
+    return NextResponse.json({ error: "Produit, lot, quantité et coût valides sont requis." }, { status: 400 });
+  }
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  if (!product || product.status !== "ACTIVE") return NextResponse.json({ error: "Produit actif introuvable." }, { status: 404 });
+  try {
+    const batch = await prisma.productBatch.create({
+      data: {
+        productId, batchNumber, expiryDate,
+        quantity: new Prisma.Decimal(quantity),
+        purchaseCost: new Prisma.Decimal(purchaseCost),
+      },
+    });
+    return NextResponse.json(batch, { status: 201 });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "Ce numéro de lot existe déjà pour ce produit." }, { status: 409 });
+    }
+    throw error;
+  }
+}
