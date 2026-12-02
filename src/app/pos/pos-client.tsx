@@ -13,14 +13,16 @@ export default function PosClient() {
   const [query, setQuery] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("CASH");
   const [currency, setCurrency] = useState({ code: "GNF", symbol: "FG", digits: 0 });
+  const [cashOpen, setCashOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [sale, setSale] = useState<Sale | null>(null);
 
   useEffect(() => {
-    Promise.all([fetch("/api/products?limit=100").then(r => r.json()), fetch("/api/settings/currency").then(r => r.json())]).then(([p,c]) => {
+    Promise.all([fetch("/api/products?limit=100").then(r => r.json()), fetch("/api/settings/currency").then(r => r.json()), fetch("/api/cash/session").then(r => r.json())]).then(([p,c,session]) => {
       setProducts(p.items || []);
       setCurrency({ code: c.currencyCode, symbol: c.currencySymbol, digits: c.currencyDigits });
+      setCashOpen(Boolean(session));
     }).catch(() => setMessage("Impossible de charger les données du point de vente."));
   }, []);
 
@@ -42,6 +44,10 @@ export default function PosClient() {
 
   async function checkout() {
     if (!cart.length) return;
+    if (paymentMethod === "CASH" && !cashOpen) {
+      setMessage("Ouvrez votre session de caisse avant d’encaisser en espèces.");
+      return;
+    }
     setBusy(true); setMessage("");
     try {
       const response = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: cart.map(line => ({ productId: line.product.id, quantity: line.quantity })), paymentMethod }) });
@@ -57,6 +63,6 @@ export default function PosClient() {
     {message && <div className="module-message" role="status">{message}</div>}
     {sale && <section className="panel receipt-panel"><div className="receipt-success">✓ Vente confirmée</div><h2>{sale.receiptNumber}</h2><p>Total : <b>{money(Math.round(Number(sale.total) * 100))}</b> · {sale.currencyCode}</p><div className="receipt-items">{sale.items.map((item,i) => <div key={i}><span>{item.product.name} × {item.quantity}</span><b>{money(Math.round(Number(item.lineTotal) * 100))}</b></div>)}</div><button className="button secondary" onClick={() => window.print()}>Imprimer le reçu</button></section>}
     <div className="pos-layout"><section className="panel pos-products"><div className="panel-heading"><div><h2>Articles disponibles</h2><p>Recherche par nom ou référence</p></div></div><input className="table-search" placeholder="Rechercher un produit…" value={query} onChange={e => setQuery(e.target.value)}/><div className="pos-product-grid">{filtered.map(p => <button key={p.id} className="pos-product" onClick={() => add(p)}><b>{p.name}</b><small>{p.sku} · Stock {p.stockQuantity}</small><strong>{money(Math.round(Number(p.sellingPrice) * 100))}</strong></button>)}</div></section>
-      <section className="panel pos-cart"><div className="panel-heading"><div><h2>Panier</h2><p>{cart.length} référence(s)</p></div></div>{cart.length ? <div className="cart-lines">{cart.map(line => <div className="cart-line" key={line.product.id}><div><b>{line.product.name}</b><small>{money(Math.round(Number(line.product.sellingPrice) * 100))} / {line.product.unit}</small></div><div className="qty-control"><button onClick={() => change(line.product.id,line.quantity-1)} aria-label="Diminuer">−</button><span>{line.quantity}</span><button onClick={() => change(line.product.id,line.quantity+1)} aria-label="Augmenter" disabled={line.quantity >= line.product.stockQuantity}>＋</button></div></div>)}</div> : <div className="empty-state">Votre panier est vide. Cliquez sur un produit pour l’ajouter.</div>}<div className="cart-bottom"><label>Mode de paiement<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="CASH">Espèces</option><option value="MOBILE_MONEY">Mobile money</option><option value="CARD">Carte bancaire</option><option value="BANK_TRANSFER">Virement</option><option value="INSURANCE">Assurance</option><option value="CREDIT">Crédit client</option></select></label><div className="cart-total"><span>Total</span><strong>{money(total)}</strong></div><button className="button primary checkout-button" disabled={!cart.length || busy} onClick={checkout}>{busy ? "Validation…" : "Valider et encaisser"}</button></div></section></div>
+      <section className="panel pos-cart"><div className="panel-heading"><div><h2>Panier</h2><p>{cart.length} référence(s)</p></div></div>{cart.length ? <div className="cart-lines">{cart.map(line => <div className="cart-line" key={line.product.id}><div><b>{line.product.name}</b><small>{money(Math.round(Number(line.product.sellingPrice) * 100))} / {line.product.unit}</small></div><div className="qty-control"><button onClick={() => change(line.product.id,line.quantity-1)} aria-label="Diminuer">−</button><span>{line.quantity}</span><button onClick={() => change(line.product.id,line.quantity+1)} aria-label="Augmenter" disabled={line.quantity >= line.product.stockQuantity}>＋</button></div></div>)}</div> : <div className="empty-state">Votre panier est vide. Cliquez sur un produit pour l’ajouter.</div>}<div className="cart-bottom">{paymentMethod === "CASH" && !cashOpen && <div className="cash-required"><span>La caisse n’est pas ouverte.</span><Link className="button secondary" href="/cash">Ouvrir la caisse</Link></div>}<label>Mode de paiement<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="CASH">Espèces</option><option value="MOBILE_MONEY">Mobile money</option><option value="CARD">Carte bancaire</option><option value="BANK_TRANSFER">Virement</option><option value="INSURANCE">Assurance</option><option value="CREDIT">Crédit client</option></select></label><div className="cart-total"><span>Total</span><strong>{money(total)}</strong></div><button className="button primary checkout-button" disabled={!cart.length || busy} onClick={checkout}>{busy ? "Validation…" : "Valider et encaisser"}</button></div></section></div>
   </div>;
 }
