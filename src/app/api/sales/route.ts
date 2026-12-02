@@ -66,6 +66,13 @@ export async function POST(request: Request) {
         ? await tx.cashSession.findFirst({ where: { cashierId: access.userId, closedAt: null } })
         : null;
       if (paymentMethod === PaymentMethod.CASH && !cashSession) throw new Error("CASH_SESSION_REQUIRED");
+      if (cashSession) {
+        // Serialize cash sales with cash movements and drawer closure. If the
+        // drawer was closed while this request was preparing the sale, the
+        // lock query returns no row and the sale is rejected.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "CashSession" WHERE "id" = ${cashSession.id} AND "cashierId" = ${access.userId} AND "closedAt" IS NULL FOR UPDATE`;
+        if (!locked.length) throw new Error("CASH_SESSION_REQUIRED");
+      }
 
       // Merge duplicate product lines before stock deduction to prevent over-selling.
       const quantities = new Map<string, number>();
