@@ -15,6 +15,10 @@ export default function ProductsClient() {
   const [currencySymbol, setCurrencySymbol] = useState("FG");
   const [currencyDigits, setCurrencyDigits] = useState(0);
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [batchSearch, setBatchSearch] = useState("");
+  const [batchPage, setBatchPage] = useState(1);
+  const [batchPages, setBatchPages] = useState(1);
+  const [batchTotal, setBatchTotal] = useState(0);
   const [form, setForm] = useState(blankProduct);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [batchForm, setBatchForm] = useState({ productId: "", batchNumber: "", expiryDate: "", quantity: "", purchaseCost: "" });
@@ -40,23 +44,33 @@ export default function ProductsClient() {
   }
 
   async function loadExtras() {
-    const [c, b, currency] = await Promise.all([
+    const [c, currency] = await Promise.all([
       fetch("/api/categories").then(r => r.json()),
-      fetch("/api/stock/batches").then(r => r.json()),
       fetch("/api/settings/currency").then(r => r.json()),
     ]);
     setCategories(Array.isArray(c) ? c : []);
-    setBatches(Array.isArray(b) ? b : []);
     setCurrencySymbol(currency.currencySymbol || "FG");
     setCurrencyDigits(Number(currency.currencyDigits) || 0);
   }
 
   async function load() {
-    await Promise.all([loadCatalog(), loadExtras()]);
+    await Promise.all([loadCatalog(), loadExtras(), loadBatchList()]);
   }
 
+  async function loadBatchList(requestPage = batchPage, requestSearch = batchSearch) {
+    const response = await fetch(`/api/stock/batches?limit=25&page=${requestPage}&q=${encodeURIComponent(requestSearch)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Lots indisponibles");
+    setBatches(data.items || []);
+    setBatchPages(Math.max(1, data.pages || 1));
+    setBatchTotal(data.total || 0);
+  }
+
+
+
   useEffect(() => { loadCatalog(page, search).catch(() => setMessage("Impossible de charger le catalogue.")); }, [page, search]);
-  useEffect(() => { loadExtras().catch(() => setMessage("Impossible de charger les catégories et les lots.")); }, []);
+  useEffect(() => { loadExtras().catch(() => setMessage("Impossible de charger les catégories et la monnaie.")); }, []);
+  useEffect(() => { loadBatchList(batchPage, batchSearch).catch(() => setMessage("Impossible de charger les lots.")); }, [batchPage, batchSearch]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -133,7 +147,7 @@ export default function ProductsClient() {
   return <div className="module-page">
     <div className="module-heading"><div><p className="eyebrow">CATALOGUE & INVENTAIRE</p><h1>Produits & stock</h1><p className="subtitle">Catalogue, quantités par lot et dates de péremption.</p></div><Link className="button primary" href="/pos">＋ Ouvrir le point de vente</Link></div>
     {message && <div className="module-message" role="status">{message}</div>}
-    <div className="module-tabs"><button className={tab === "products" ? "selected" : ""} onClick={() => setTab("products")}>Catalogue ({products.length})</button><button className={tab === "batches" ? "selected" : ""} onClick={() => setTab("batches")}>Lots & péremptions ({batches.length})</button></div>
+    <div className="module-tabs"><button className={tab === "products" ? "selected" : ""} onClick={() => setTab("products")}>Catalogue ({products.length})</button><button className={tab === "batches" ? "selected" : ""} onClick={() => setTab("batches")}>Lots & péremptions ({batchTotal})</button></div>
     {tab === "products" ? <div className="module-grid">
       <section className="panel module-form"><div className="panel-heading"><div><h2>{editingId ? "Modifier le produit" : "Nouveau produit"}</h2><p>{editingId ? "Mettre à jour la fiche catalogue" : "Créer une fiche catalogue"}</p></div></div>
         <form onSubmit={submitProduct} className="form-grid">
@@ -161,7 +175,7 @@ export default function ProductsClient() {
           <button className="button primary form-submit" disabled={busy || !products.length}>{busy ? "Enregistrement…" : "Ajouter au stock"}</button>
         </form>
       </section>
-      <section className="panel module-table"><div className="panel-heading"><div><h2>Lots en stock</h2><p>Suivi par lot et péremption</p></div></div><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>LOT</th><th>EXPIRATION</th><th>QUANTITÉ</th><th>COÛT</th></tr></thead><tbody>{batches.map(b => <tr key={b.id}><td><b>{b.product.name}</b><small className="table-sub">{b.product.sku}</small></td><td>{b.batchNumber}</td><td>{b.expiryDate ? new Date(b.expiryDate).toLocaleDateString("fr-FR") : "Non renseignée"}</td><td>{Number(b.quantity)}</td><td>{money(b.purchaseCost)}</td></tr>)}</tbody></table></div></section>
+      <section className="panel module-table"><div className="panel-heading"><div><h2>Lots en stock</h2><p>{batchTotal} lot(s) · page {batchPage}/{batchPages}</p></div></div><input className="table-search" placeholder="Rechercher produit, SKU ou numéro de lot…" value={batchSearch} onChange={e => { setBatchSearch(e.target.value); setBatchPage(1); }}/><div className="table-wrap"><table><thead><tr><th>PRODUIT</th><th>LOT</th><th>EXPIRATION</th><th>QUANTITÉ</th><th>COÛT</th></tr></thead><tbody>{batches.map(b => <tr key={b.id}><td><b>{b.product.name}</b><small className="table-sub">{b.product.sku}</small></td><td>{b.batchNumber}</td><td>{b.expiryDate ? new Date(b.expiryDate).toLocaleDateString("fr-FR") : "Non renseignée"}</td><td>{Number(b.quantity)}</td><td>{money(b.purchaseCost)}</td></tr>)}</tbody></table>{!batches.length && <p className="empty-state">Aucun lot trouvé.</p>}</div><div className="pagination-controls"><button className="button secondary" disabled={batchPage <= 1} onClick={() => setBatchPage(v => Math.max(1, v - 1))}>Précédent</button><span>Page {batchPage} / {batchPages}</span><button className="button secondary" disabled={batchPage >= batchPages} onClick={() => setBatchPage(v => Math.min(batchPages, v + 1))}>Suivant</button></div></section>
     </div>}
   </div>;
 }
