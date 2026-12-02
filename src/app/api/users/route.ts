@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   }
   try {
     const created = await auth.api.createUser({
-      body: { email, password, name: fullName, role },
+      body: { email, password, name: fullName, role: role as AppRole },
       headers: await headers(),
     });
     const userId = created.id;
