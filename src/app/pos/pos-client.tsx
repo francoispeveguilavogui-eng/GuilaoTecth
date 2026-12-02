@@ -90,7 +90,7 @@ export default function PosClient() {
       const data = await response.json();
       if (!response.ok) { setMessage(data.error || "Vente refusée."); return; }
       setSale(data); setCart([]); setMessage("Vente enregistrée. Le stock a été déduit par lot, en priorité selon la date de péremption.");
-      const p = await fetch("/api/products?limit=100").then(r => r.json()); setProducts(p.items || []);
+      const p = await fetch(`/api/products?limit=100&q=${encodeURIComponent(query)}`).then(r => r.json()); setProducts(p.items || []);
     } catch { setMessage("Erreur réseau : la vente n’a pas été confirmée."); } finally { setBusy(false); }
   }
 
