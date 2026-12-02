@@ -26,6 +26,12 @@ export async function POST(request: Request) {
   if (typeof openingAmount !== "number" || !Number.isFinite(openingAmount) || openingAmount < 0) {
     return NextResponse.json({ error: "Le fond de caisse doit être un montant positif ou nul." }, { status: 400 });
   }
+  const settings = await prisma.appSettings.findUnique({ where: { id: "main" }, select: { currencyDigits: true } });
+  if (!settings) return NextResponse.json({ error: "Paramètres de monnaie indisponibles." }, { status: 503 });
+  const factor = 10 ** settings.currencyDigits;
+  if (Math.abs(openingAmount * factor - Math.round(openingAmount * factor)) > 0.000001) {
+    return NextResponse.json({ error: `Le montant doit respecter ${settings.currencyDigits} décimale(s) pour la monnaie configurée.` }, { status: 400 });
+  }
   try {
     const session = await prisma.$transaction(async tx => {
       const opened = await tx.cashSession.create({ data: { cashierId: access.userId, openingAmount: new Prisma.Decimal(openingAmount) } });
