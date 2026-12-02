@@ -122,3 +122,6 @@
 .customer-inline{display:flex;flex-direction:column;gap:7px;padding:10px;background:#f7faf8;border-radius:7px}
 .customer-inline input{height:34px;border:1px solid #e0e8e2;border-radius:6px;padding:0 9px;font:11px 'DM Sans',sans-serif}
 .customer-inline .button{justify-content:center}
+
+.product-actions{display:flex;flex-direction:column;gap:5px}
+.product-actions .button{font-size:9px;padding:6px 8px;white-space:nowrap}
