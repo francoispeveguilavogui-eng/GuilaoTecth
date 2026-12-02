@@ -74,8 +74,10 @@ export async function POST(request: Request) {
         quantities.set(id, (quantities.get(id) || 0) + (item.quantity as number));
       }
 
-      const productLines: Array<{ productId: string; quantity: number; unitPrice: Prisma.Decimal; batches: Array<{ id: string; quantity: Prisma.Decimal; expiryDate: Date | null; createdAt: Date }> }> = [];
-      let subtotalCents = 0;
+      const currencyDigits = settings.currencyDigits;
+      const currencyFactor = 10 ** currencyDigits;
+      const productLines: Array<{ productId: string; quantity: number; unitPrice: Prisma.Decimal; lineTotalUnits: number; batches: Array<{ id: string; quantity: Prisma.Decimal; expiryDate: Date | null; createdAt: Date }> }> = [];
+      let subtotalUnits = 0;
 
       for (const [productId, quantity] of quantities) {
         const product = await tx.product.findUnique({
@@ -84,23 +86,23 @@ export async function POST(request: Request) {
         });
         if (!product || product.status !== "ACTIVE") throw new Error("PRODUCT_NOT_FOUND");
         const unitPrice = new Prisma.Decimal(product.sellingPrice);
-        const lineCents = Math.round(unitPrice.toNumber() * 100 * quantity);
-        subtotalCents += lineCents;
-        productLines.push({ productId, quantity, unitPrice, batches: product.batches });
+        const lineUnits = Math.round(unitPrice.toNumber() * currencyFactor * quantity);
+        subtotalUnits += lineUnits;
+        productLines.push({ productId, quantity, unitPrice, lineTotalUnits: lineUnits, batches: product.batches });
       }
 
-      const discountCents = Math.round(discount * 100);
-      if (discountCents > subtotalCents) throw new Error("DISCOUNT_TOO_LARGE");
-      const totalCents = subtotalCents - discountCents;
+      const discountUnits = Math.round(discount * currencyFactor);
+      if (discountUnits > subtotalUnits) throw new Error("DISCOUNT_TOO_LARGE");
+      const totalUnits = subtotalUnits - discountUnits;
       const sale = await tx.sale.create({
         data: {
           receiptNumber: `GT-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomUUID().slice(0, 8).toUpperCase()}`,
           status: SaleStatus.COMPLETED,
           customerId,
           cashierId: access.userId,
-          subtotal: new Prisma.Decimal((subtotalCents / 100).toFixed(2)),
-          discount: new Prisma.Decimal((discountCents / 100).toFixed(2)),
-          total: new Prisma.Decimal((totalCents / 100).toFixed(2)),
+          subtotal: new Prisma.Decimal((subtotalUnits / currencyFactor).toFixed(currencyDigits)),
+          discount: new Prisma.Decimal((discountUnits / currencyFactor).toFixed(currencyDigits)),
+          total: new Prisma.Decimal((totalUnits / currencyFactor).toFixed(currencyDigits)),
           currencyCode: settings.currencyCode,
           paymentMethod: paymentMethod as PaymentMethod,
         },
@@ -108,8 +110,8 @@ export async function POST(request: Request) {
 
       for (const line of productLines) {
         let remaining = Math.round(line.quantity * 1000);
-        const lineTotalCents = Math.round(line.unitPrice.toNumber() * 100 * line.quantity);
-        let allocatedLineCents = 0;
+        const lineTotalUnits = line.lineTotalUnits;
+        let allocatedLineUnits = 0;
         for (const batch of line.batches) {
           if (remaining <= 0) break;
           const available = Math.max(0, Math.round(batch.quantity.toNumber() * 1000));
@@ -120,17 +122,17 @@ export async function POST(request: Request) {
             data: { quantity: { decrement: new Prisma.Decimal((take / 1000).toFixed(3)) } },
           });
           if (changed.count !== 1) throw new Error("STOCK_CONFLICT");
-          const allocatedCents = take === remaining
-            ? lineTotalCents - allocatedLineCents
-            : Math.round(line.unitPrice.toNumber() * 100 * (take / 1000));
-          allocatedLineCents += allocatedCents;
+          const allocatedUnits = take === remaining
+            ? lineTotalUnits - allocatedLineUnits
+            : Math.min(lineTotalUnits - allocatedLineUnits, Math.round(line.unitPrice.toNumber() * currencyFactor * (take / 1000)));
+          allocatedLineUnits += allocatedUnits;
           await tx.saleItem.create({
             data: {
               saleId: sale.id, productId: line.productId, batchId: batch.id,
               quantity: new Prisma.Decimal((take / 1000).toFixed(3)),
               unitPrice: line.unitPrice,
               discount: new Prisma.Decimal(0),
-              lineTotal: new Prisma.Decimal((allocatedCents / 100).toFixed(2)),
+              lineTotal: new Prisma.Decimal((allocatedUnits / currencyFactor).toFixed(currencyDigits)),
             },
           });
           remaining -= take;
