@@ -16,16 +16,21 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
 
-    const result = await authClient.signIn.email({ email, password });
-    setLoading(false);
+    try {
+      const result = await authClient.signIn.email({ email, password });
 
-    if (result.error) {
-      setError("Connexion impossible. Vérifiez vos identifiants ou contactez l’administrateur.");
-      return;
+      if (result.error) {
+        setError("Connexion impossible. Vérifiez vos identifiants ou contactez l’administrateur.");
+        return;
+      }
+
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setError("Le service de connexion est temporairement indisponible. Réessayez dans quelques instants.");
+    } finally {
+      setLoading(false);
     }
-
-    router.replace("/");
-    router.refresh();
   }
 
   return (
