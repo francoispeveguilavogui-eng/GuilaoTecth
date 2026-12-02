@@ -10,7 +10,7 @@ const methods = Object.values(PaymentMethod);
 
 type SaleRequestItem = { productId?: unknown; quantity?: unknown };
 function validQty(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 100000;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 100000 && Math.abs(value * 1000 - Math.round(value * 1000)) < 0.000001;
 }
 
 export async function GET() {
@@ -42,8 +42,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Mode de paiement invalide." }, { status: 400 });
   }
   const discount = body.discount ?? 0;
-  if (typeof discount !== "number" || !Number.isFinite(discount) || discount < 0) {
-    return NextResponse.json({ error: "Remise invalide." }, { status: 400 });
+  if (typeof discount !== "number" || !Number.isFinite(discount) || discount !== 0) {
+    return NextResponse.json({ error: "Les remises seront activées après l'ajout des règles de validation et d'audit." }, { status: 400 });
   }
   const customerId = typeof body.customerId === "string" && body.customerId ? body.customerId : null;
 
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       for (const [productId, quantity] of quantities) {
         const product = await tx.product.findUnique({
           where: { id: productId },
-          include: { batches: { where: { quantity: { gt: 0 } }, orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }] } },
+          include: { batches: { where: { quantity: { gt: 0 }, OR: [{ expiryDate: null }, { expiryDate: { gte: new Date(new Date().setUTCHours(0, 0, 0, 0)) } }] }, orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }] } },
         });
         if (!product || product.status !== "ACTIVE") throw new Error("PRODUCT_NOT_FOUND");
         const unitPrice = new Prisma.Decimal(product.sellingPrice);
@@ -96,6 +96,8 @@ export async function POST(request: Request) {
 
       for (const line of productLines) {
         let remaining = Math.round(line.quantity * 1000);
+        const lineTotalCents = Math.round(line.unitPrice.toNumber() * 100 * line.quantity);
+        let allocatedLineCents = 0;
         for (const batch of line.batches) {
           if (remaining <= 0) break;
           const available = Math.max(0, Math.round(batch.quantity.toNumber() * 1000));
@@ -106,13 +108,17 @@ export async function POST(request: Request) {
             data: { quantity: { decrement: new Prisma.Decimal((take / 1000).toFixed(3)) } },
           });
           if (changed.count !== 1) throw new Error("STOCK_CONFLICT");
+          const allocatedCents = take === remaining
+            ? lineTotalCents - allocatedLineCents
+            : Math.round(line.unitPrice.toNumber() * 100 * (take / 1000));
+          allocatedLineCents += allocatedCents;
           await tx.saleItem.create({
             data: {
               saleId: sale.id, productId: line.productId, batchId: batch.id,
               quantity: new Prisma.Decimal((take / 1000).toFixed(3)),
               unitPrice: line.unitPrice,
               discount: new Prisma.Decimal(0),
-              lineTotal: new Prisma.Decimal((Math.round(line.unitPrice.toNumber() * 100 * (take / 1000)) / 100).toFixed(2)),
+              lineTotal: new Prisma.Decimal((allocatedCents / 100).toFixed(2)),
             },
           });
           remaining -= take;
