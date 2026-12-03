@@ -21,7 +21,7 @@ export default function Home({ userName, role }: { userName: string; role: strin
   const roleLabels: Record<string, string> = { OWNER: 'Propriétaire', ADMIN: 'Administrateur', PHARMACIST: 'Pharmacien', CASHIER: 'Caissier', STOCK_MANAGER: 'Gestionnaire de stock', ACCOUNTANT: 'Comptable' };
   const initials = userName.split(' ').filter(Boolean).slice(0,2).map(part => part[0]?.toUpperCase()).join('') || 'GT';
   const router = useRouter();
-  const [currencyCode] = useState('GNF');
+  const currencyCode = 'GNF';
   const [currencyConfigs, setCurrencyConfigs] = useState<Array<{ code: string; label: string; symbol: string; digits: number; enabled: boolean; rateToBase: string }>>([]);
   const [active, setActive] = useState('Vue d’ensemble');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -47,23 +47,8 @@ export default function Home({ userName, role }: { userName: string; role: strin
         return response.json();
       })
       .then(data => { if (!cancelled && Array.isArray(data)) setCurrencyConfigs(data); })
-      .catch(() => { if (!cancelled) setCurrencyMessage('Configuration des devises indisponible.'); });
-    fetch('/api/settings/currency')
-      .then(async response => {
-        if (!response.ok) throw new Error('Impossible de charger les paramètres.');
-        return response.json();
-      })
-      .then(data => {
-        if (!cancelled && currencies.some(c => c.code === data.currencyCode)) {
-          setCurrencyCode(data.currencyCode);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setCurrencyMessage('Paramètres de monnaie indisponibles pour le moment.');
-      })
-      .finally(() => {
-        if (!cancelled) setCurrencyLoading(false);
-      });
+      .catch(() => { if (!cancelled) setCurrencyMessage('Configuration des devises indisponible.'); })
+      .finally(() => { if (!cancelled) setCurrencyLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
