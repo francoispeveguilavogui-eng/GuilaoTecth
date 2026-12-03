@@ -50,6 +50,9 @@ export async function PATCH(request: Request) {
   if (!currency) {
     return NextResponse.json({ error: "Monnaie non prise en charge." }, { status: 400 });
   }
+  if (currency.code !== "GNF") {
+    return NextResponse.json({ error: "Le GNF est la devise de référence fixe. Activez les autres devises dans Paramètres > Devises." }, { status: 400 });
+  }
 
   let settings;
   try {
