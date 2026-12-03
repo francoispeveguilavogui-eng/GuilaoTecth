@@ -28,5 +28,10 @@
       "invocation_logs": true
     }
   },
-  "previews": {}
+  "previews": {
+    "vars": {
+      "BETTER_AUTH_URL": "https://cloudflare-preview-runtime-guilaotecth.guilaotecth.workers.dev",
+      "NEXT_PUBLIC_BETTER_AUTH_URL": "https://cloudflare-preview-runtime-guilaotecth.guilaotecth.workers.dev"
+    }
+  }
 }
