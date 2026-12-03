@@ -41,6 +41,10 @@ export async function POST(request: Request) {
   if (typeof paymentMethod !== "string" || !methods.includes(paymentMethod as PaymentMethod)) {
     return NextResponse.json({ error: "Mode de paiement invalide." }, { status: 400 });
   }
+  const paymentCurrencyCode = typeof body.paymentCurrencyCode === "string" ? body.paymentCurrencyCode : "GNF";
+  if (!["GNF", "USD", "EUR", "XOF", "XAF"].includes(paymentCurrencyCode)) {
+    return NextResponse.json({ error: "Devise de paiement non prise en charge." }, { status: 400 });
+  }
   if (paymentMethod === PaymentMethod.CREDIT || paymentMethod === PaymentMethod.INSURANCE) {
     return NextResponse.json({
       error: "Le crédit client et la prise en charge assurance nécessitent un module de suivi des créances, pas encore activé. Choisissez un paiement encaissé.",
@@ -59,6 +63,9 @@ export async function POST(request: Request) {
     const sale = await prisma.$transaction(async tx => {
       const settings = await tx.appSettings.findUnique({ where: { id: "main" } });
       if (!settings) throw new Error("APP_SETTINGS_MISSING");
+      if (settings.currencyCode !== "GNF") throw new Error("BASE_CURRENCY_MUST_BE_GNF");
+      const paymentCurrency = await tx.currencyConfig.findUnique({ where: { code: paymentCurrencyCode } });
+      if (!paymentCurrency || !paymentCurrency.enabled) throw new Error("PAYMENT_CURRENCY_DISABLED");
       if (customerId && !(await tx.customer.findUnique({ where: { id: customerId } }))) {
         throw new Error("CUSTOMER_NOT_FOUND");
       }
@@ -111,6 +118,9 @@ export async function POST(request: Request) {
           discount: new Prisma.Decimal((discountUnits / currencyFactor).toFixed(currencyDigits)),
           total: new Prisma.Decimal((totalUnits / currencyFactor).toFixed(currencyDigits)),
           currencyCode: settings.currencyCode,
+          paymentCurrencyCode: paymentCurrency.code,
+          exchangeRateToBase: paymentCurrency.rateToBase,
+          paidAmount: new Prisma.Decimal(((totalUnits / currencyFactor) / paymentCurrency.rateToBase.toNumber()).toFixed(paymentCurrency.digits)),
           paymentMethod: paymentMethod as PaymentMethod,
         },
       });
@@ -152,7 +162,7 @@ export async function POST(request: Request) {
           data: { cashSessionId: cashSession.id, type: "SALE", amount: sale.total, note: sale.receiptNumber },
         });
       }
-      await tx.auditLog.create({ data: { actorId: access.userId, action: "SALE_COMPLETED", entity: "Sale", entityId: sale.id, details: { receiptNumber: sale.receiptNumber, total: sale.total.toString(), currencyCode: sale.currencyCode, itemCount: productLines.length, cashSessionId: cashSession?.id ?? null } } });
+      await tx.auditLog.create({ data: { actorId: access.userId, action: "SALE_COMPLETED", entity: "Sale", entityId: sale.id, details: { receiptNumber: sale.receiptNumber, total: sale.total.toString(), currencyCode: sale.currencyCode, paymentCurrencyCode: sale.paymentCurrencyCode, paidAmount: sale.paidAmount.toString(), exchangeRateToBase: sale.exchangeRateToBase.toString(), itemCount: productLines.length, cashSessionId: cashSession?.id ?? null } } });
       return tx.sale.findUniqueOrThrow({
         where: { id: sale.id },
         include: { items: { include: { product: { select: { name: true, sku: true } } } } },
@@ -169,6 +179,8 @@ export async function POST(request: Request) {
       INSUFFICIENT_STOCK: [409, "Stock insuffisant pour finaliser cette vente."],
       STOCK_CONFLICT: [409, "Le stock a changé simultanément. Recommencez la vente."],
       APP_SETTINGS_MISSING: [503, "Paramètres de la pharmacie indisponibles."],
+      BASE_CURRENCY_MUST_BE_GNF: [503, "Le GNF doit être configuré comme devise de référence."],
+      PAYMENT_CURRENCY_DISABLED: [400, "Cette devise de paiement n’est pas activée par l’administrateur."],
       CASH_SESSION_REQUIRED: [409, "Ouvrez votre caisse avant d’encaisser une vente en espèces."],
     };
     if (known[code]) return NextResponse.json({ error: known[code][1] }, { status: known[code][0] });
