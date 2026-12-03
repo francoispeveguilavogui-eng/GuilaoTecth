@@ -45,6 +45,11 @@ export async function POST(request: Request) {
   if (!["GNF", "USD", "EUR", "XOF", "XAF"].includes(paymentCurrencyCode)) {
     return NextResponse.json({ error: "Devise de paiement non prise en charge." }, { status: 400 });
   }
+  if (paymentMethod === PaymentMethod.CASH && paymentCurrencyCode !== "GNF") {
+    return NextResponse.json({
+      error: "Les encaissements en espèces en devise étrangère seront disponibles lorsque la caisse gérera des soldes séparés par devise. Utilisez le GNF pour les espèces ou choisissez un paiement électronique.",
+    }, { status: 400 });
+  }
   if (paymentMethod === PaymentMethod.CREDIT || paymentMethod === PaymentMethod.INSURANCE) {
     return NextResponse.json({
       error: "Le crédit client et la prise en charge assurance nécessitent un module de suivi des créances, pas encore activé. Choisissez un paiement encaissé.",
