@@ -13,6 +13,8 @@ const supported = [
   { code: "XAF", label: "Franc CFA BEAC", symbol: "FCFA", digits: 0 },
 ] as const;
 
+
+type NormalizedCurrency = (typeof supported)[number] & { enabled: boolean; rateToBase: number };
 export async function GET() {
   const access = await requireRole(staff);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
@@ -35,7 +37,7 @@ export async function PATCH(request: Request) {
   }
   const entries = (body as { currencies: Array<{ code?: unknown; enabled?: unknown; rateToBase?: unknown }> }).currencies;
   if (entries.length !== supported.length) return NextResponse.json({ error: "La configuration doit contenir les cinq devises prises en charge." }, { status: 400 });
-  const normalized = [];
+  const normalized: NormalizedCurrency[] = [];
   for (const item of entries) {
     if (typeof item.code !== "string" || typeof item.enabled !== "boolean" || typeof item.rateToBase !== "number" || !Number.isFinite(item.rateToBase) || item.rateToBase <= 0 || item.rateToBase > 1_000_000_000) {
       return NextResponse.json({ error: "Chaque devise doit avoir un état et un taux strictement positif valides." }, { status: 400 });
