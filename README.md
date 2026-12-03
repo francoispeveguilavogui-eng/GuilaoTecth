@@ -24,7 +24,7 @@ Public sign-up is disabled. Staff accounts must be provisioned by an administrat
 
 ## Currency settings
 
-The default currency is stored in the singleton `AppSettings` row. The currency settings API allows only OWNER/ADMIN users to change it and re-checks the user's active status and role against PostgreSQL on every update. Supported initial choices: GNF, XOF, XAF, EUR, USD. Each completed sale and purchase stores its currency code. Because product prices do not yet store a separate currency denomination, the API locks currency changes once a product or financial record exists; it never silently converts or reinterprets existing prices. Choose the pharmacy currency before entering the catalogue.
+The pharmacy's accounting and catalogue reference currency is GNF. OWNER/ADMIN users can activate USD, EUR, XOF and XAF and maintain a manual exchange rate expressed as GNF per one unit of foreign currency. The GNF is always enabled at a rate of 1. Every sale stores the reference total in GNF plus the actual payment currency, amount received and exchange-rate snapshot, so later rate edits never rewrite historical receipts. The POS only offers currencies enabled by an administrator. Initial foreign exchange rates are placeholders and must be replaced with the pharmacy's agreed rates before accepting foreign-currency payments. Purchases, cash drawer opening/closing and cash movements remain recorded in GNF in this iteration.
 
 ## Development status
 
