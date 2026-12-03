@@ -1,3 +1,4 @@
+import { initOpenNextCloudflareForDev } from '@opennextjs/cloudflare';
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
@@ -7,9 +8,7 @@ const nextConfig: NextConfig = {
 
 export default nextConfig;
 
-// Cloudflare binding emulation is only needed by the local Next.js dev server.
-// Do not initialize it during production builds or CI.
+// Bindings emulation is only required by the local Next.js dev server.
 if (process.env.NODE_ENV === 'development') {
-  const { initOpenNextCloudflareForDev } = await import('@opennextjs/cloudflare');
   initOpenNextCloudflareForDev();
 }
