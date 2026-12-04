@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { PaymentMethod, Prisma, SaleStatus } from "@prisma/client";
-import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { requireRole, type AppRole } from "@/lib/require-role";
 
 const staff: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST", "CASHIER"];
 const managers: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST"];
 const methods = Object.values(PaymentMethod);
+const MAX_MONEY = new Prisma.Decimal("999999999999.99");
+const MAX_QUANTITY = 99999999999.999;
 
 type SaleRequestItem = { productId?: unknown; quantity?: unknown };
 function validQty(value: unknown): value is number {
@@ -30,6 +31,11 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "JSON invalide." }, { status: 400 });
   }
+  const idempotencyKey=body.idempotencyKey;
+  if(typeof idempotencyKey!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)){
+    return NextResponse.json({error:"Référence de vente invalide."},{status:400});
+  }
+  const receiptNumber=`GT-${idempotencyKey.replace(/-/g,"").slice(0,24).toUpperCase()}`;
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) {
     return NextResponse.json({ error: "La vente doit contenir entre 1 et 100 lignes." }, { status: 400 });
   }
@@ -40,6 +46,15 @@ export async function POST(request: Request) {
   const paymentMethod = body.paymentMethod;
   if (typeof paymentMethod !== "string" || !methods.includes(paymentMethod as PaymentMethod)) {
     return NextResponse.json({ error: "Mode de paiement invalide." }, { status: 400 });
+  }
+  const paymentCurrencyCode = typeof body.paymentCurrencyCode === "string" ? body.paymentCurrencyCode : "GNF";
+  if (!["GNF", "USD", "EUR", "XOF", "XAF"].includes(paymentCurrencyCode)) {
+    return NextResponse.json({ error: "Devise de paiement non prise en charge." }, { status: 400 });
+  }
+  if (paymentMethod === PaymentMethod.CASH && paymentCurrencyCode !== "GNF") {
+    return NextResponse.json({
+      error: "Les encaissements en espèces en devise étrangère seront disponibles lorsque la caisse gérera des soldes séparés par devise. Utilisez le GNF pour les espèces ou choisissez un paiement électronique.",
+    }, { status: 400 });
   }
   if (paymentMethod === PaymentMethod.CREDIT || paymentMethod === PaymentMethod.INSURANCE) {
     return NextResponse.json({
@@ -56,9 +71,17 @@ export async function POST(request: Request) {
   }
 
   try {
+    const previous=await prisma.sale.findUnique({where:{receiptNumber},include:{items:{include:{product:{select:{name:true,sku:true}}}}}});
+    if(previous){
+      if(previous.cashierId!==access.userId)return NextResponse.json({error:"Cette référence appartient à un autre utilisateur."},{status:409});
+      return NextResponse.json(previous,{status:200});
+    }
     const sale = await prisma.$transaction(async tx => {
       const settings = await tx.appSettings.findUnique({ where: { id: "main" } });
       if (!settings) throw new Error("APP_SETTINGS_MISSING");
+      if (settings.currencyCode !== "GNF") throw new Error("BASE_CURRENCY_MUST_BE_GNF");
+      const paymentCurrency = await tx.currencyConfig.findUnique({ where: { code: paymentCurrencyCode } });
+      if (!paymentCurrency || !paymentCurrency.enabled) throw new Error("PAYMENT_CURRENCY_DISABLED");
       if (customerId && !(await tx.customer.findUnique({ where: { id: customerId } }))) {
         throw new Error("CUSTOMER_NOT_FOUND");
       }
@@ -78,7 +101,9 @@ export async function POST(request: Request) {
       const quantities = new Map<string, number>();
       for (const item of items) {
         const id = item.productId as string;
-        quantities.set(id, (quantities.get(id) || 0) + (item.quantity as number));
+        const combined=(quantities.get(id)||0)+(item.quantity as number);
+        if(!Number.isFinite(combined)||combined>MAX_QUANTITY)throw new Error("QUANTITY_LIMIT");
+        quantities.set(id,combined);
       }
 
       const currencyDigits = settings.currencyDigits;
@@ -94,16 +119,21 @@ export async function POST(request: Request) {
         if (!product || product.status !== "ACTIVE") throw new Error("PRODUCT_NOT_FOUND");
         const unitPrice = new Prisma.Decimal(product.sellingPrice);
         const lineUnits = Math.round(unitPrice.toNumber() * currencyFactor * quantity);
+        if(!Number.isSafeInteger(lineUnits)||lineUnits<0||lineUnits/currencyFactor>MAX_MONEY.toNumber())throw new Error("MONEY_LIMIT");
         subtotalUnits += lineUnits;
+        if(!Number.isSafeInteger(subtotalUnits)||subtotalUnits/currencyFactor>MAX_MONEY.toNumber())throw new Error("MONEY_LIMIT");
         productLines.push({ productId, quantity, unitPrice, lineTotalUnits: lineUnits, batches: product.batches });
       }
 
       const discountUnits = Math.round(discount * currencyFactor);
       if (discountUnits > subtotalUnits) throw new Error("DISCOUNT_TOO_LARGE");
       const totalUnits = subtotalUnits - discountUnits;
+      if(!Number.isSafeInteger(totalUnits)||totalUnits<0||totalUnits/currencyFactor>MAX_MONEY.toNumber())throw new Error("MONEY_LIMIT");
+      const paidAmountValue=(totalUnits/currencyFactor)/paymentCurrency.rateToBase.toNumber();
+      if(!Number.isFinite(paidAmountValue)||paidAmountValue<0||paidAmountValue>MAX_MONEY.toNumber())throw new Error("PAID_AMOUNT_LIMIT");
       const sale = await tx.sale.create({
         data: {
-          receiptNumber: `GT-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomUUID().slice(0, 8).toUpperCase()}`,
+          receiptNumber,
           status: SaleStatus.COMPLETED,
           customerId,
           cashierId: access.userId,
@@ -111,6 +141,9 @@ export async function POST(request: Request) {
           discount: new Prisma.Decimal((discountUnits / currencyFactor).toFixed(currencyDigits)),
           total: new Prisma.Decimal((totalUnits / currencyFactor).toFixed(currencyDigits)),
           currencyCode: settings.currencyCode,
+          paymentCurrencyCode: paymentCurrency.code,
+          exchangeRateToBase: paymentCurrency.rateToBase,
+          paidAmount: new Prisma.Decimal(paidAmountValue.toFixed(paymentCurrency.digits)),
           paymentMethod: paymentMethod as PaymentMethod,
         },
       });
@@ -152,7 +185,7 @@ export async function POST(request: Request) {
           data: { cashSessionId: cashSession.id, type: "SALE", amount: sale.total, note: sale.receiptNumber },
         });
       }
-      await tx.auditLog.create({ data: { actorId: access.userId, action: "SALE_COMPLETED", entity: "Sale", entityId: sale.id, details: { receiptNumber: sale.receiptNumber, total: sale.total.toString(), currencyCode: sale.currencyCode, itemCount: productLines.length, cashSessionId: cashSession?.id ?? null } } });
+      await tx.auditLog.create({ data: { actorId: access.userId, action: "SALE_COMPLETED", entity: "Sale", entityId: sale.id, details: { receiptNumber: sale.receiptNumber, total: sale.total.toString(), currencyCode: sale.currencyCode, paymentCurrencyCode: sale.paymentCurrencyCode, paidAmount: sale.paidAmount.toString(), exchangeRateToBase: sale.exchangeRateToBase.toString(), itemCount: productLines.length, cashSessionId: cashSession?.id ?? null } } });
       return tx.sale.findUniqueOrThrow({
         where: { id: sale.id },
         include: { items: { include: { product: { select: { name: true, sku: true } } } } },
@@ -162,6 +195,10 @@ export async function POST(request: Request) {
     return NextResponse.json(sale, { status: 201 });
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
+    if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==="P2002"){
+      const duplicate=await prisma.sale.findUnique({where:{receiptNumber},include:{items:{include:{product:{select:{name:true,sku:true}}}}}});
+      if(duplicate?.cashierId===access.userId)return NextResponse.json(duplicate,{status:200});
+    }
     const known: Record<string, [number, string]> = {
       PRODUCT_NOT_FOUND: [404, "Un produit est introuvable ou inactif."],
       CUSTOMER_NOT_FOUND: [404, "Client introuvable."],
@@ -169,7 +206,12 @@ export async function POST(request: Request) {
       INSUFFICIENT_STOCK: [409, "Stock insuffisant pour finaliser cette vente."],
       STOCK_CONFLICT: [409, "Le stock a changé simultanément. Recommencez la vente."],
       APP_SETTINGS_MISSING: [503, "Paramètres de la pharmacie indisponibles."],
+      BASE_CURRENCY_MUST_BE_GNF: [503, "Le GNF doit être configuré comme devise de référence."],
+      PAYMENT_CURRENCY_DISABLED: [400, "Cette devise de paiement n’est pas activée par l’administrateur."],
       CASH_SESSION_REQUIRED: [409, "Ouvrez votre caisse avant d’encaisser une vente en espèces."],
+      QUANTITY_LIMIT: [400, "La quantité cumulée dépasse la limite autorisée."],
+      MONEY_LIMIT: [400, "Le montant de la vente dépasse la limite autorisée."],
+      PAID_AMOUNT_LIMIT: [400, "Le montant converti dépasse la limite autorisée."],
     };
     if (known[code]) return NextResponse.json({ error: known[code][1] }, { status: known[code][0] });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {

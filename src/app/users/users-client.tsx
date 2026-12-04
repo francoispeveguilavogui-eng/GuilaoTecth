@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 
 type User = { id: string; fullName: string; email: string; role: string; isActive: boolean; createdAt?: string };
+type ApiError = { error?: string };
 const roleLabels: Record<string,string> = { OWNER:"Propriétaire", ADMIN:"Administrateur", PHARMACIST:"Pharmacien", CASHIER:"Caissier", STOCK_MANAGER:"Gestionnaire de stock", ACCOUNTANT:"Comptable" };
 
 export default function UsersClient() {
@@ -13,8 +14,12 @@ export default function UsersClient() {
   const [message,setMessage] = useState("");
   async function load() {
     const response=await fetch("/api/users");
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.error || "Chargement impossible.");
+    const data: User[] | ApiError = await response.json();
+    if(!response.ok) {
+      const error = !Array.isArray(data) && typeof data.error === "string" ? data.error : "Chargement impossible.";
+      throw new Error(error);
+    }
+    if(!Array.isArray(data)) throw new Error("Réponse utilisateurs invalide.");
     setUsers(data);
   }
   useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
@@ -22,7 +27,7 @@ export default function UsersClient() {
     event.preventDefault();setBusy(true);setMessage("");
     try {
       const response=await fetch("/api/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)});
-      const data=await response.json();
+      const data:ApiError=await response.json();
       if(!response.ok){setMessage(data.error||"Création impossible.");return;}
       setForm({fullName:"",email:"",password:"",role:"CASHIER"});
       setMessage("Compte créé. Communiquez les identifiants de manière sécurisée au membre du personnel.");
@@ -33,7 +38,7 @@ export default function UsersClient() {
     setBusy(true);setMessage("");
     try {
       const response=await fetch("/api/users",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({userId:user.id,isActive:!user.isActive})});
-      const data=await response.json();
+      const data:ApiError=await response.json();
       if(!response.ok){setMessage(data.error||"Modification impossible.");return;}
       setMessage(user.isActive?"Compte désactivé. Les sessions ont été révoquées.":"Compte réactivé.");
       await load();

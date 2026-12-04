@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+type ApiError = { error?: string };
 type Report = { totalsByCurrency:Array<{currencyCode:string;total:string;count:number}>; count:number; truncated:boolean; sales:Array<{id:string;receiptNumber:string;createdAt:string;cashierId:string;cashierName:string;customerName:string;total:string;currencyCode:string;paymentMethod:string;itemCount:number}>; byCashier:Array<{cashierId:string;cashierName:string;currencyCode:string;total:string;count:number}>; byPaymentMethod:Array<{paymentMethod:string;currencyCode:string;total:string;count:number}>; cashiers:Array<{id:string;fullName:string}> };
 const methods:Record<string,string>={CASH:"Espèces",CARD:"Carte",MOBILE_MONEY:"Mobile money",BANK_TRANSFER:"Virement",INSURANCE:"Assurance",CREDIT:"Crédit",OTHER:"Autre"};
 function localDate(date:Date){const offset=date.getTimezoneOffset();return new Date(date.getTime()-offset*60000).toISOString().slice(0,10);}
@@ -14,7 +15,7 @@ export default function ReportsClient(){
     try{
       const params=new URLSearchParams({from:new Date(from+"T00:00:00").toISOString(),to:new Date(to+"T23:59:59.999").toISOString()});
       if(cashierId)params.set("cashierId",cashierId);if(paymentMethod)params.set("paymentMethod",paymentMethod);
-      const response=await fetch("/api/reports/sales?"+params.toString());const data=await response.json();
+      const response=await fetch("/api/reports/sales?"+params.toString());const data:Report&ApiError=await response.json();
       if(!response.ok){setMessage(data.error||"Rapport indisponible.");return;}setReport(data);
     }catch{setMessage("Erreur réseau.");}finally{setBusy(false);}
   }

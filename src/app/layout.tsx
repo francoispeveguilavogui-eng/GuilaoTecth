@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import PwaRegister from './pwa-register';
 
@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   description: 'Gestion de pharmacie, point de vente et stock — GuilaoTecth',
   manifest: '/manifest.webmanifest',
   icons: { icon: '/icon.svg' },
+};
+
+export const viewport: Viewport = {
   themeColor: '#147a57',
 };
 

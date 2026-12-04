@@ -53,6 +53,16 @@ model AppSettings {
   updatedAt      DateTime @updatedAt
 }
 
+model CurrencyConfig {
+  code          String   @id @db.VarChar(3)
+  label         String   @db.VarChar(60)
+  symbol        String   @db.VarChar(12)
+  digits        Int      @default(0)
+  enabled       Boolean  @default(false)
+  rateToBase    Decimal  @default(1) @db.Decimal(20, 8)
+  updatedAt     DateTime @updatedAt
+}
+
 model User {
   id            String    @id @default(cuid())
   fullName      String
@@ -195,8 +205,11 @@ model Sale {
   subtotal       Decimal       @db.Decimal(14, 2)
   discount       Decimal       @default(0) @db.Decimal(14, 2)
   total          Decimal       @db.Decimal(14, 2)
-  currencyCode   String        @db.VarChar(3)
-  paymentMethod  PaymentMethod
+  currencyCode          String        @db.VarChar(3)
+  paymentCurrencyCode   String        @default("GNF") @db.VarChar(3)
+  exchangeRateToBase    Decimal       @default(1) @db.Decimal(20, 8)
+  paidAmount            Decimal       @default(0) @db.Decimal(14, 2)
+  paymentMethod         PaymentMethod
   items          SaleItem[]
   createdAt      DateTime      @default(now())
   @@index([createdAt])

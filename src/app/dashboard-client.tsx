@@ -10,6 +10,9 @@ const menu = [
   { group: 'FINANCES', items: [['Caisses', '▣'], ['Achats', '⇩'], ['Rapports', '▥']] },
   { group: 'ADMINISTRATION', items: [['Utilisateurs', '♧'], ['Journal d’activité', '▧'], ['Paramètres', '⚙']] },
 ];
+type CurrencyConfig = { code: string; label: string; symbol: string; digits: number; enabled: boolean; rateToBase: string };
+type ApiError = { error?: string };
+
 const currencies = [
   { code: 'GNF', label: 'Franc guinéen', symbol: 'FG', digits: 0 },
   { code: 'XOF', label: 'Franc CFA BCEAO', symbol: 'CFA', digits: 0 },
@@ -21,7 +24,8 @@ export default function Home({ userName, role }: { userName: string; role: strin
   const roleLabels: Record<string, string> = { OWNER: 'Propriétaire', ADMIN: 'Administrateur', PHARMACIST: 'Pharmacien', CASHIER: 'Caissier', STOCK_MANAGER: 'Gestionnaire de stock', ACCOUNTANT: 'Comptable' };
   const initials = userName.split(' ').filter(Boolean).slice(0,2).map(part => part[0]?.toUpperCase()).join('') || 'GT';
   const router = useRouter();
-  const [currencyCode, setCurrencyCode] = useState('GNF');
+  const currencyCode = 'GNF';
+  const [currencyConfigs, setCurrencyConfigs] = useState<Array<{ code: string; label: string; symbol: string; digits: number; enabled: boolean; rateToBase: string }>>([]);
   const [active, setActive] = useState('Vue d’ensemble');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [currencyLoading, setCurrencyLoading] = useState(true);
@@ -40,22 +44,14 @@ export default function Home({ userName, role }: { userName: string; role: strin
       .then(data => { if (!cancelled) setSummary(data); })
       .catch(() => { if (!cancelled) setCurrencyMessage('Les indicateurs réels ne sont pas disponibles.'); })
       .finally(() => { if (!cancelled) setSummaryLoading(false); });
-    fetch('/api/settings/currency')
+    fetch('/api/settings/currencies')
       .then(async response => {
-        if (!response.ok) throw new Error('Impossible de charger les paramètres.');
+        if (!response.ok) throw new Error('Impossible de charger les devises.');
         return response.json();
       })
-      .then(data => {
-        if (!cancelled && currencies.some(c => c.code === data.currencyCode)) {
-          setCurrencyCode(data.currencyCode);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setCurrencyMessage('Paramètres de monnaie indisponibles pour le moment.');
-      })
-      .finally(() => {
-        if (!cancelled) setCurrencyLoading(false);
-      });
+      .then(data => { if (!cancelled && Array.isArray(data)) setCurrencyConfigs(data); })
+      .catch(() => { if (!cancelled) setCurrencyMessage('Configuration des devises indisponible.'); })
+      .finally(() => { if (!cancelled) setCurrencyLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
@@ -69,27 +65,33 @@ export default function Home({ userName, role }: { userName: string; role: strin
     }
   }
 
-  async function saveCurrency() {
+  async function saveCurrencies() {
     setCurrencySaving(true);
     setCurrencyMessage('');
     try {
-      const response = await fetch('/api/settings/currency', {
+      const response = await fetch('/api/settings/currencies', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currencyCode }),
+        body: JSON.stringify({ currencies: currencyConfigs.map(item => ({ code: item.code, enabled: item.enabled, rateToBase: Number(item.rateToBase) })) }),
       });
-      const data = await response.json();
+      const data: CurrencyConfig[] | ApiError = await response.json();
       if (!response.ok) {
-        setCurrencyMessage(data.error || 'Enregistrement impossible.');
+        const error = !Array.isArray(data) && typeof data.error === 'string' ? data.error : 'Enregistrement impossible.';
+        setCurrencyMessage(error);
         return;
       }
-      setCurrencyCode(data.currencyCode);
-      setCurrencyMessage('Monnaie enregistrée dans la base de données.');
+      if (!Array.isArray(data)) throw new Error('Réponse de devises invalide.');
+      setCurrencyConfigs(data);
+      setCurrencyMessage('Devises et taux de change enregistrés. Les ventes futures utiliseront ces taux.');
     } catch {
       setCurrencyMessage('Erreur réseau. Réessayez.');
     } finally {
       setCurrencySaving(false);
     }
+  }
+
+  function updateCurrencyConfig(code: string, patch: Partial<{ enabled: boolean; rateToBase: string }>) {
+    setCurrencyConfigs(items => items.map(item => item.code === code ? { ...item, ...patch } : item));
   }
   const stats = [
     { label: 'Ventes du jour', amount: Number(summary?.totalToday || 0), note: summaryLoading ? 'Chargement…' : 'Montant encaissé aujourd’hui', icon: '↗' },
@@ -126,7 +128,7 @@ export default function Home({ userName, role }: { userName: string; role: strin
           <footer className="footer"><span>© 2026 GuilaoTecth</span><span>Gestion de pharmacie <i>•</i> Version initiale</span></footer>
         </div>
       </main>
-      {settingsOpen && <div className="modal-backdrop" role="presentation" onClick={() => setSettingsOpen(false)}><div className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={e => e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">CONFIGURATION</span><h2 id="settings-title">Paramètres de la pharmacie</h2></div><button className="close-button" onClick={() => setSettingsOpen(false)}>×</button></div><label className="field-label" htmlFor="currency">Monnaie par défaut</label><select id="currency" className="currency-select" value={currencyCode} onChange={e => setCurrencyCode(e.target.value)}>{currencies.map(c => <option key={c.code} value={c.code}>{c.label} ({c.code})</option>)}</select><p className="field-help">{currencyLoading ? 'Chargement des paramètres…' : <>Aperçu : {money(125000)}. La monnaie choisie s’appliquera aux nouveaux tickets. Les ventes déjà enregistrées conserveront leur monnaie.</>}</p>{currencyMessage && <p className="settings-message" role="status">{currencyMessage}</p>}<div className="modal-actions"><button className="button secondary" onClick={() => setSettingsOpen(false)}>Fermer</button><button className="button primary" disabled={currencySaving || currencyLoading} onClick={saveCurrency}>{currencySaving ? 'Enregistrement…' : 'Enregistrer'}</button></div></div></div>}
+      {settingsOpen && <div className="modal-backdrop" role="presentation" onClick={() => setSettingsOpen(false)}><div className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={e => e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">CONFIGURATION</span><h2 id="settings-title">Paramètres de la pharmacie</h2></div><button className="close-button" onClick={() => setSettingsOpen(false)}>×</button></div><div className="field-label">Devise de référence</div><div className="currency-select" aria-readonly="true">Franc guinéen (GNF) · FG</div><p className="field-help">Tous les prix du catalogue et les rapports restent comptabilisés en GNF. Les autres devises servent à encaisser les paiements au taux défini ci-dessous.</p><p className="field-help">Attention : les taux affichés au premier démarrage sont des valeurs provisoires. Remplacez chaque taux par le taux réellement appliqué par votre pharmacie avant d’activer la devise. Les paiements en espèces restent limités au GNF dans cette version.</p><div className="currency-config-list">{currencyConfigs.map(item => <div className="currency-config-row" key={item.code}><label><input type="checkbox" checked={item.code === 'GNF' ? true : item.enabled} disabled={item.code === 'GNF'} onChange={e => updateCurrencyConfig(item.code, { enabled: e.target.checked })}/><span><b>{item.code}</b><small>{item.label}</small></span></label><div><small>1 {item.code} =</small><input aria-label={`Taux ${item.code} vers GNF`} type="number" min="0.00000001" step="0.00000001" value={item.rateToBase} disabled={item.code === 'GNF'} onChange={e => updateCurrencyConfig(item.code, { rateToBase: e.target.value })}/><small>GNF</small></div></div>)}</div>{currencyMessage && <p className="settings-message" role="status">{currencyMessage}</p>}<div className="modal-actions"><button className="button secondary" onClick={() => setSettingsOpen(false)}>Fermer</button><button className="button primary" disabled={currencySaving || currencyLoading || currencyConfigs.length === 0} onClick={saveCurrencies}>{currencySaving ? 'Enregistrement…' : 'Enregistrer les devises'}</button></div></div></div>}
     </div>
   );
 }
