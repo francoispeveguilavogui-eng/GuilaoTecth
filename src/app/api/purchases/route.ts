@@ -42,16 +42,16 @@ export async function POST(request:Request) {
     }
     if(item.expiryDate){const date=new Date(String(item.expiryDate));if(Number.isNaN(date.getTime()))return NextResponse.json({error:"Date de péremption invalide."},{status:400});}
   }
-  const previous=await prisma.purchase.findUnique({
-    where:{receiptNumber},
-    include:{supplier:{select:{name:true}},items:{include:{product:{select:{name:true,sku:true}}}}},
-  });
-  if(previous){
-    if(previous.purchaserId!==access.userId)return NextResponse.json({error:"Cette référence appartient à un autre utilisateur."},{status:409});
-    return NextResponse.json(previous,{status:200});
-  }
-
   try{
+    const previous=await prisma.purchase.findUnique({
+      where:{receiptNumber},
+      include:{supplier:{select:{name:true}},items:{include:{product:{select:{name:true,sku:true}}}}},
+    });
+    if(previous){
+      if(previous.purchaserId!==access.userId)return NextResponse.json({error:"Cette référence appartient à un autre utilisateur."},{status:409});
+      return NextResponse.json(previous,{status:200});
+    }
+
     const purchase=await prisma.$transaction(async tx=>{
       const supplier=await tx.supplier.findUnique({where:{id:supplierId}});
       if(!supplier)throw new Error("SUPPLIER_NOT_FOUND");
