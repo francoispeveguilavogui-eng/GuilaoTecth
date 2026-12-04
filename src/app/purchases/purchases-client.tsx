@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect,useState } from "react";
+import { useEffect,useRef,useState } from "react";
 
 type Product={id:string;name:string;sku:string;purchasePrice:string};
 type Supplier={id:string;name:string};
@@ -15,6 +15,8 @@ export default function PurchasesClient(){
  const [supplierId,setSupplierId]=useState("");const [lines,setLines]=useState<Line[]>([{...emptyLine}]);
  const [supplierName,setSupplierName]=useState("");const [supplierPhone,setSupplierPhone]=useState("");const [addingSupplier,setAddingSupplier]=useState(false);
  const [symbol,setSymbol]=useState("FG");const [currencyDigits,setCurrencyDigits]=useState(0);const [productSearch,setProductSearch]=useState("");const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
+ const pendingPurchase=useRef<{idempotencyKey:string;payload:{supplierId:string;items:Array<Record<string,unknown>>}}|null>(null);
+ const [retryPending,setRetryPending]=useState(false);
  async function load(){
   const [p,s,orders,c]=await Promise.all([
    fetch("/api/products?limit=100").then(r=>r.json() as Promise<ProductListResponse>),
@@ -52,23 +54,49 @@ export default function PurchasesClient(){
   }catch{setMessage("Erreur réseau.");}finally{setBusy(false);}
  }
  async function submit(event:React.FormEvent){
-  event.preventDefault();setBusy(true);setMessage("");
+  event.preventDefault();
+  if(busy)return;
+  if(!pendingPurchase.current){
+   pendingPurchase.current={
+    idempotencyKey:crypto.randomUUID(),
+    payload:{supplierId,items:lines.map(line=>({...line,quantity:Number(line.quantity),unitCost:Number(line.unitCost),expiryDate:line.expiryDate||null}))},
+   };
+  }
+  setBusy(true);setMessage("");
   try{
-   const response=await fetch("/api/purchases",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({supplierId,items:lines.map(line=>({...line,quantity:Number(line.quantity),unitCost:Number(line.unitCost),expiryDate:line.expiryDate||null}))})});
-   const data:{receiptNumber:string}&ApiError=await response.json();if(!response.ok){setMessage(data.error||"Réception impossible.");return;}
-   setMessage(`Achat ${data.receiptNumber} enregistré et stock mis à jour.`);setLines([{...emptyLine}]);await load();
-  }catch{setMessage("Erreur réseau.");}finally{setBusy(false);}
+   const pending=pendingPurchase.current;
+   if(!pending)throw new Error("Référence de réception absente.");
+   const response=await fetch("/api/purchases",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({...pending.payload,idempotencyKey:pending.idempotencyKey}),
+   });
+   const data:{receiptNumber?:string}&ApiError=await response.json();
+   if(!response.ok){
+    const transient=response.status>=500||(response.status===409&&(data.error||"").includes("Conflit simultané"));
+    setMessage(data.error||"Réception impossible.");
+    if(transient)setRetryPending(true);
+    else{pendingPurchase.current=null;setRetryPending(false);}
+    return;
+   }
+   pendingPurchase.current=null;setRetryPending(false);
+   setMessage(`Achat ${data.receiptNumber||""} enregistré et stock mis à jour.`);
+   setLines([{...emptyLine}]);
+   try{await load();}catch{setMessage("Réception enregistrée. Actualisez la page pour recharger les données.");}
+  }catch{
+   setRetryPending(true);
+   setMessage("Erreur réseau. Les données sont conservées : réessayez sans modifier la réception.");
+  }finally{setBusy(false);}
  }
  return <div className="module-page"><div className="module-heading"><div><p className="eyebrow">APPROVISIONNEMENT · RÉCEPTION</p><h1>Achats & fournisseurs</h1><p className="subtitle">Enregistrez une réception : les lots et quantités sont mis à jour ensemble.</p></div></div>
  {message&&<div className="module-message" role="status">{message}</div>}
  <div className="module-grid"><section className="panel module-form"><div className="panel-heading"><div><h2>Nouvelle réception</h2><p>Une réception valide augmente le stock.</p></div></div>
- <form className="purchase-form" onSubmit={submit}><label>Fournisseur<select required value={supplierId} onChange={e=>setSupplierId(e.target.value)}><option value="">Sélectionner…</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+ <form className="purchase-form" onSubmit={submit}><fieldset disabled={busy||retryPending} style={{border:0,padding:0,margin:0,minWidth:0}}><label>Fournisseur<select required value={supplierId} onChange={e=>setSupplierId(e.target.value)}><option value="">Sélectionner…</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  <button type="button" className="text-button" onClick={()=>setAddingSupplier(v=>!v)}>{addingSupplier?"Annuler":"＋ Nouveau fournisseur"}</button>
  {addingSupplier&&<div className="customer-inline"><input placeholder="Nom fournisseur" value={supplierName} onChange={e=>setSupplierName(e.target.value)}/><input placeholder="Téléphone" value={supplierPhone} onChange={e=>setSupplierPhone(e.target.value)}/><button type="button" className="button secondary" disabled={busy} onClick={createSupplier}>Enregistrer</button></div>}
  <label>Rechercher un produit<input placeholder="Nom, SKU ou code-barres" value={productSearch} onChange={e=>setProductSearch(e.target.value)}/></label><div className="purchase-lines">{lines.map((line,index)=><div className="purchase-line" key={index}><div className="purchase-line-title"><b>Ligne {index+1}</b>{lines.length>1&&<button type="button" onClick={()=>setLines(v=>v.filter((_,i)=>i!==index))}>Supprimer</button>}</div>
  <label>Produit<select required value={line.productId} onChange={e=>changeLine(index,"productId",e.target.value)}><option value="">Choisir produit…</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} — {p.sku}</option>)}</select></label>
  <div className="form-grid"><label>Quantité<input required type="number" min="0.001" step="0.001" value={line.quantity} onChange={e=>changeLine(index,"quantity",e.target.value)}/></label><label>Coût unitaire ({symbol})<input required type="number" min="0" step={currencyDigits===0?"1":"0.01"} value={line.unitCost} onChange={e=>changeLine(index,"unitCost",e.target.value)}/></label><label>N° lot<input required value={line.batchNumber} onChange={e=>changeLine(index,"batchNumber",e.target.value)}/></label><label>Péremption<input type="date" value={line.expiryDate} onChange={e=>changeLine(index,"expiryDate",e.target.value)}/></label></div></div>)}</div>
- <button type="button" className="button secondary" onClick={()=>setLines(v=>[...v,{...emptyLine}])}>＋ Ajouter une ligne</button><div className="purchase-total"><span>Total achat</span><b>{money(total/factor)}</b></div><button className="button primary" disabled={busy||!supplierId||!lines.every(l=>l.productId&&l.batchNumber&&Number(l.quantity)>0&&Number(l.unitCost)>=0)}>{busy?"Enregistrement…":"Confirmer la réception"}</button></form>
+ <button type="button" className="button secondary" onClick={()=>setLines(v=>[...v,{...emptyLine}])}>＋ Ajouter une ligne</button><div className="purchase-total"><span>Total achat</span><b>{money(total/factor)}</b></div></fieldset><button className="button primary" disabled={busy||(!retryPending&&(!supplierId||!lines.every(l=>l.productId&&l.batchNumber&&Number(l.quantity)>0&&Number(l.unitCost)>=0)))}>{busy?"Enregistrement…":retryPending?"Réessayer la même réception":"Confirmer la réception"}</button></form>
  </section>
  <section className="panel module-table"><div className="panel-heading"><div><h2>Réceptions récentes</h2><p>{purchases.length} achat(s) chargé(s)</p></div></div><div className="table-wrap"><table><thead><tr><th>RÉFÉRENCE</th><th>FOURNISSEUR</th><th>DATE</th><th>TOTAL</th></tr></thead><tbody>{purchases.map(p=><tr key={p.id}><td className="receipt">{p.receiptNumber}<small className="table-sub">{p.items.length} ligne(s)</small></td><td>{p.supplier.name}</td><td>{new Date(p.createdAt).toLocaleDateString("fr-FR")}</td><td><b>{Number(p.subtotal).toLocaleString("fr-FR",{maximumFractionDigits:["GNF","XOF","XAF"].includes(p.currencyCode)?0:2})} {p.currencyCode}</b></td></tr>)}</tbody></table></div></section></div>
  </div>;
