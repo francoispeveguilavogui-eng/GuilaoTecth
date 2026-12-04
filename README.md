@@ -26,6 +26,8 @@ Public sign-up is disabled. Staff accounts must be provisioned by an administrat
 
 The pharmacy's accounting and catalogue reference currency is GNF. OWNER/ADMIN users can activate USD, EUR, XOF and XAF and maintain a manual exchange rate expressed as GNF per one unit of foreign currency. The GNF is always enabled at a rate of 1. Every sale stores the reference total in GNF plus the actual payment currency, amount received and exchange-rate snapshot, so later rate edits never rewrite historical receipts. The POS only offers currencies enabled by an administrator. Initial foreign exchange rates are placeholders and must be replaced with the pharmacy's agreed rates before accepting foreign-currency payments. Purchases, cash drawer opening/closing and cash movements remain recorded in GNF in this iteration.
 
+In the dashboard, open **Paramètres** to manage the five currencies, enable/disable foreign currencies and edit their rates. This is separate from the legacy display-currency preference: GNF remains the accounting reference currency while the POS records the selected payment currency for each new sale.
+
 ## Development status
 
 This is an active MVP build, not yet production-ready. The current branch now includes:
