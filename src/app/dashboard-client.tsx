@@ -10,6 +10,9 @@ const menu = [
   { group: 'FINANCES', items: [['Caisses', '▣'], ['Achats', '⇩'], ['Rapports', '▥']] },
   { group: 'ADMINISTRATION', items: [['Utilisateurs', '♧'], ['Journal d’activité', '▧'], ['Paramètres', '⚙']] },
 ];
+type CurrencyConfig = { code: string; label: string; symbol: string; digits: number; enabled: boolean; rateToBase: string };
+type ApiError = { error?: string };
+
 const currencies = [
   { code: 'GNF', label: 'Franc guinéen', symbol: 'FG', digits: 0 },
   { code: 'XOF', label: 'Franc CFA BCEAO', symbol: 'CFA', digits: 0 },
@@ -71,11 +74,13 @@ export default function Home({ userName, role }: { userName: string; role: strin
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currencies: currencyConfigs.map(item => ({ code: item.code, enabled: item.enabled, rateToBase: Number(item.rateToBase) })) }),
       });
-      const data = await response.json();
+      const data: CurrencyConfig[] | ApiError = await response.json();
       if (!response.ok) {
-        setCurrencyMessage(data.error || 'Enregistrement impossible.');
+        const error = !Array.isArray(data) && typeof data.error === 'string' ? data.error : 'Enregistrement impossible.';
+        setCurrencyMessage(error);
         return;
       }
+      if (!Array.isArray(data)) throw new Error('Réponse de devises invalide.');
       setCurrencyConfigs(data);
       setCurrencyMessage('Devises et taux de change enregistrés. Les ventes futures utiliseront ces taux.');
     } catch {
