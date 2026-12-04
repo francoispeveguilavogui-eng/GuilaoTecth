@@ -6,6 +6,10 @@ import Link from "next/link";
 type Category = { id: string; name: string };
 type Product = { id: string; sku: string; barcode: string | null; name: string; unit: string; purchasePrice: string; sellingPrice: string; minimumStock: string; category: Category | null; stockQuantity: number };
 type Batch = { id: string; batchNumber: string; expiryDate: string | null; quantity: string; purchaseCost: string; product: { id: string; name: string; sku: string } };
+type ApiError = { error?: string };
+type ProductListResponse = { items?: Product[]; pages?: number; total?: number };
+type BatchListResponse = { items?: Batch[]; pages?: number; total?: number };
+type CurrencySettings = { currencySymbol?: string; currencyDigits?: number };
 
 const blankProduct = { sku: "", name: "", barcode: "", categoryId: "", unit: "boîte", purchasePrice: "", sellingPrice: "", minimumStock: "5" };
 
@@ -35,7 +39,7 @@ export default function ProductsClient() {
 
   async function loadCatalog(requestPage = page, requestSearch = search) {
     const response = await fetch(`/api/products?limit=25&page=${requestPage}&q=${encodeURIComponent(requestSearch)}`);
-    const p = await response.json();
+    const p: ProductListResponse & ApiError = await response.json();
     if (!response.ok) throw new Error(p.error || "Catalogue indisponible");
     setProducts(p.items || []);
     setPages(Math.max(1, p.pages || 1));
@@ -46,7 +50,7 @@ export default function ProductsClient() {
   async function loadExtras() {
     const [c, currency] = await Promise.all([
       fetch("/api/categories").then(r => r.json()),
-      fetch("/api/settings/currency").then(r => r.json()),
+      fetch("/api/settings/currency").then(r => r.json() as Promise<CurrencySettings>),
     ]);
     setCategories(Array.isArray(c) ? c : []);
     setCurrencySymbol(currency.currencySymbol || "FG");
@@ -59,7 +63,7 @@ export default function ProductsClient() {
 
   async function loadBatchList(requestPage = batchPage, requestSearch = batchSearch) {
     const response = await fetch(`/api/stock/batches?limit=25&page=${requestPage}&q=${encodeURIComponent(requestSearch)}`);
-    const data = await response.json();
+    const data: BatchListResponse & ApiError = await response.json();
     if (!response.ok) throw new Error(data.error || "Lots indisponibles");
     setBatches(data.items || []);
     setBatchPages(Math.max(1, data.pages || 1));
@@ -77,7 +81,7 @@ export default function ProductsClient() {
     const timer = setTimeout(async () => {
       try {
         const response = await fetch(`/api/products?limit=100&q=${encodeURIComponent(batchProductQuery)}`, { signal: controller.signal });
-        const data = await response.json();
+        const data: ProductListResponse = await response.json();
         if (response.ok) setBatchProducts(data.items || []);
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError")) setMessage("Recherche produit pour lot indisponible.");
@@ -93,7 +97,7 @@ export default function ProductsClient() {
     event.preventDefault(); setBusy(true); setMessage("");
     try {
       const response = await fetch("/api/products", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(editingId ? { productId: editingId } : {}), ...form, purchasePrice: Number(form.purchasePrice), sellingPrice: Number(form.sellingPrice), minimumStock: Number(form.minimumStock) }) });
-      const data = await response.json();
+      const data: Pick<Product, "id" | "name"> & ApiError = await response.json();
       if (!response.ok) { setMessage(data.error || "Création impossible."); return; }
       if (editingId) {
         setForm(blankProduct); setEditingId(null); setMessage("Produit mis à jour."); await load();
@@ -117,7 +121,7 @@ export default function ProductsClient() {
     setBusy(true); setMessage("");
     try {
       const response = await fetch("/api/products", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: product.id, status: "INACTIVE" }) });
-      const data = await response.json();
+      const data: ApiError = await response.json();
       if (!response.ok) { setMessage(data.error || "Désactivation impossible."); return; }
       setMessage("Produit désactivé; il ne peut plus être vendu.");
       await load();
@@ -127,7 +131,7 @@ export default function ProductsClient() {
   async function submitCategory() {
     if (!categoryName.trim()) return;
     const response = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: categoryName }) });
-    const data = await response.json();
+    const data: Category & ApiError = await response.json();
     if (!response.ok) { setMessage(data.error || "Création catégorie impossible."); return; }
     setCategoryName(""); setCategories(v => [...v, data].sort((a,b) => a.name.localeCompare(b.name)));
     setForm(v => ({ ...v, categoryId: data.id }));
@@ -137,7 +141,7 @@ export default function ProductsClient() {
     event.preventDefault(); setBusy(true); setMessage("");
     try {
       const response = await fetch("/api/stock/batches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...batchForm, quantity: Number(batchForm.quantity), purchaseCost: Number(batchForm.purchaseCost), expiryDate: batchForm.expiryDate || null }) });
-      const data = await response.json();
+      const data: ApiError = await response.json();
       if (!response.ok) { setMessage(data.error || "Lot impossible à enregistrer."); return; }
       setBatchForm(v => ({ ...v, batchNumber: "", expiryDate: "", quantity: "", purchaseCost: "" }));
       setMessage("Lot ajouté au stock."); await load();
