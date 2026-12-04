@@ -6,6 +6,9 @@ type Product={id:string;name:string;sku:string;purchasePrice:string};
 type Supplier={id:string;name:string};
 type Purchase={id:string;receiptNumber:string;createdAt:string;subtotal:string;currencyCode:string;supplier:{name:string};items:Array<{product:{name:string;sku:string};quantity:string;unitCost:string}>};
 type Line={productId:string;quantity:string;unitCost:string;batchNumber:string;expiryDate:string};
+type ApiError={error?:string};
+type ProductListResponse={items?:Product[]};
+type CurrencySettings={currencySymbol?:string;currencyDigits?:number};
 const emptyLine:Line={productId:"",quantity:"1",unitCost:"",batchNumber:"",expiryDate:""};
 export default function PurchasesClient(){
  const [products,setProducts]=useState<Product[]>([]);const [suppliers,setSuppliers]=useState<Supplier[]>([]);const [purchases,setPurchases]=useState<Purchase[]>([]);
@@ -13,14 +16,19 @@ export default function PurchasesClient(){
  const [supplierName,setSupplierName]=useState("");const [supplierPhone,setSupplierPhone]=useState("");const [addingSupplier,setAddingSupplier]=useState(false);
  const [symbol,setSymbol]=useState("FG");const [currencyDigits,setCurrencyDigits]=useState(0);const [productSearch,setProductSearch]=useState("");const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
  async function load(){
-  const [p,s,orders,c]=await Promise.all([fetch("/api/products?limit=100").then(r=>r.json()),fetch("/api/suppliers").then(r=>r.json()),fetch("/api/purchases").then(r=>r.json()),fetch("/api/settings/currency").then(r=>r.json())]);
+  const [p,s,orders,c]=await Promise.all([
+   fetch("/api/products?limit=100").then(r=>r.json() as Promise<ProductListResponse>),
+   fetch("/api/suppliers").then(r=>r.json() as Promise<Supplier[]>),
+   fetch("/api/purchases").then(r=>r.json() as Promise<Purchase[]>),
+   fetch("/api/settings/currency").then(r=>r.json() as Promise<CurrencySettings>),
+  ]);
   setProducts(p.items||[]);setSuppliers(Array.isArray(s)?s:[]);setPurchases(Array.isArray(orders)?orders:[]);setSymbol(c.currencySymbol||"FG");setCurrencyDigits(Number(c.currencyDigits)||0);
   if(!supplierId&&s?.[0])setSupplierId(s[0].id);
  }
  useEffect(()=>{load().catch(()=>setMessage("Impossible de charger les achats."));},[]);
  useEffect(()=>{
   const controller=new AbortController();const timer=setTimeout(async()=>{
-   try{const response=await fetch(`/api/products?limit=100&q=${encodeURIComponent(productSearch)}`,{signal:controller.signal});const data=await response.json();if(response.ok)setProducts(data.items||[]);}
+   try{const response=await fetch(`/api/products?limit=100&q=${encodeURIComponent(productSearch)}`,{signal:controller.signal});const data:ProductListResponse=await response.json();if(response.ok)setProducts(data.items||[]);}
    catch(error){if(!(error instanceof DOMException&&error.name==="AbortError"))setMessage("Recherche produit indisponible.");}
   },180);
   return()=>{clearTimeout(timer);controller.abort();};
@@ -38,7 +46,7 @@ export default function PurchasesClient(){
  async function createSupplier(){
   if(!supplierName.trim())return;setBusy(true);
   try{
-   const response=await fetch("/api/suppliers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:supplierName,phone:supplierPhone})});const data=await response.json();
+   const response=await fetch("/api/suppliers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:supplierName,phone:supplierPhone})});const data:Supplier&ApiError=await response.json();
    if(!response.ok){setMessage(data.error||"Fournisseur impossible.");return;}
    setSuppliers(list=>[...list,data].sort((a,b)=>a.name.localeCompare(b.name)));setSupplierId(data.id);setSupplierName("");setSupplierPhone("");setAddingSupplier(false);setMessage("Fournisseur ajouté.");
   }catch{setMessage("Erreur réseau.");}finally{setBusy(false);}
@@ -47,7 +55,7 @@ export default function PurchasesClient(){
   event.preventDefault();setBusy(true);setMessage("");
   try{
    const response=await fetch("/api/purchases",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({supplierId,items:lines.map(line=>({...line,quantity:Number(line.quantity),unitCost:Number(line.unitCost),expiryDate:line.expiryDate||null}))})});
-   const data=await response.json();if(!response.ok){setMessage(data.error||"Réception impossible.");return;}
+   const data:{receiptNumber:string}&ApiError=await response.json();if(!response.ok){setMessage(data.error||"Réception impossible.");return;}
    setMessage(`Achat ${data.receiptNumber} enregistré et stock mis à jour.`);setLines([{...emptyLine}]);await load();
   }catch{setMessage("Erreur réseau.");}finally{setBusy(false);}
  }
