@@ -8,6 +8,9 @@ type CartLine = { product: Product; quantity: number };
 type Sale = { id: string; receiptNumber: string; total: string; currencyCode: string; paymentCurrencyCode: string; paidAmount: string; exchangeRateToBase: string; createdAt: string; items: Array<{ product: { name: string }; quantity: string; lineTotal: string }> };
 type CurrencyOption = { code: string; label: string; symbol: string; digits: number; enabled: boolean; rateToBase: string };
 type Customer = { id: string; fullName: string; phone: string | null };
+type ProductListResponse = { items?: Product[] };
+type CurrencySettings = { currencyCode: string; currencySymbol: string; currencyDigits: number };
+type ApiError = { error?: string };
 
 export default function PosClient() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -28,7 +31,13 @@ export default function PosClient() {
   const [sale, setSale] = useState<Sale | null>(null);
 
   useEffect(() => {
-    Promise.all([fetch("/api/products?limit=100").then(r => r.json()), fetch("/api/settings/currency").then(r => r.json()), fetch("/api/cash/session").then(r => r.json()), fetch("/api/customers").then(r => r.json()), fetch("/api/settings/currencies").then(r => r.json())]).then(([p,c,session,customers,currencies]) => {
+    Promise.all([
+      fetch("/api/products?limit=100").then(r => r.json() as Promise<ProductListResponse>),
+      fetch("/api/settings/currency").then(r => r.json() as Promise<CurrencySettings>),
+      fetch("/api/cash/session").then(r => r.json() as Promise<unknown>),
+      fetch("/api/customers").then(r => r.json() as Promise<Customer[]>),
+      fetch("/api/settings/currencies").then(r => r.json() as Promise<CurrencyOption[]>),
+    ]).then(([p, c, session, customers, currencies]) => {
       setProducts(p.items || []);
       setCurrency({ code: c.currencyCode, symbol: c.currencySymbol, digits: c.currencyDigits });
       const enabled = Array.isArray(currencies) ? currencies.filter((item: CurrencyOption) => item.enabled) : [];
@@ -46,7 +55,7 @@ export default function PosClient() {
     const timer = setTimeout(async () => {
       try {
         const response = await fetch(`/api/products?limit=100&q=${encodeURIComponent(query)}`, { signal: controller.signal });
-        const data = await response.json();
+        const data: ProductListResponse = await response.json();
         if (response.ok) setProducts(data.items || []);
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError")) setMessage("Recherche produit indisponible.");
@@ -77,7 +86,7 @@ export default function PosClient() {
     setBusy(true); setMessage("");
     try {
       const response = await fetch("/api/customers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: customerName, phone: customerPhone }) });
-      const data = await response.json();
+      const data: Customer & ApiError = await response.json();
       if (!response.ok) { setMessage(data.error || "Création client impossible."); return; }
       setCustomers(list => [...list, data].sort((a,b) => a.fullName.localeCompare(b.fullName)));
       setCustomerId(data.id); setCustomerName(""); setCustomerPhone(""); setAddingCustomer(false); setMessage("Client ajouté au ticket.");
@@ -93,10 +102,10 @@ export default function PosClient() {
     setBusy(true); setMessage("");
     try {
       const response = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: cart.map(line => ({ productId: line.product.id, quantity: line.quantity })), paymentMethod, paymentCurrencyCode, customerId: customerId || null }) });
-      const data = await response.json();
+      const data: Sale & ApiError = await response.json();
       if (!response.ok) { setMessage(data.error || "Vente refusée."); return; }
       setSale(data); setCart([]); setMessage("Vente enregistrée. Le stock a été déduit par lot, en priorité selon la date de péremption.");
-      const p = await fetch(`/api/products?limit=100&q=${encodeURIComponent(query)}`).then(r => r.json()); setProducts(p.items || []);
+      const p: ProductListResponse = await fetch(`/api/products?limit=100&q=${encodeURIComponent(query)}`).then(r => r.json()); setProducts(p.items || []);
     } catch { setMessage("Erreur réseau : la vente n’a pas été confirmée."); } finally { setBusy(false); }
   }
 
