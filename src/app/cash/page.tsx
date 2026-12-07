@@ -1,3 +1,4 @@
+import AppNavigation from '@/components/app-navigation';
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -11,5 +12,5 @@ export default async function CashPage() {
   const banIsActive = Boolean(user?.banned && (!user.banExpires || user.banExpires.getTime() > Date.now()));
   if (!user || !user.isActive || banIsActive) redirect("/login?error=account-disabled");
   if (!["OWNER","ADMIN","PHARMACIST","CASHIER","ACCOUNTANT"].includes(user.role)) redirect("/");
-  return <CashClient />;
+  return <AppNavigation><CashClient /></AppNavigation>;
 }

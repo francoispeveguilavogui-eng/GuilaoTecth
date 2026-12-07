@@ -1,3 +1,4 @@
+import AppNavigation from '@/components/app-navigation';
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -10,5 +11,5 @@ export default async function UsersPage() {
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true, isActive: true, banned: true, banExpires: true } });
   const banIsActive = Boolean(user?.banned && (!user.banExpires || user.banExpires.getTime() > Date.now()));
   if (!user || !user.isActive || banIsActive || !["OWNER","ADMIN"].includes(user.role)) redirect("/");
-  return <UsersClient />;
+  return <AppNavigation><UsersClient /></AppNavigation>;
 }
