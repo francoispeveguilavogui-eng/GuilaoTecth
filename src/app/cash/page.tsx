@@ -11,5 +11,5 @@ export default async function CashPage() {
   const banIsActive = Boolean(user?.banned && (!user.banExpires || user.banExpires.getTime() > Date.now()));
   if (!user || !user.isActive || banIsActive) redirect("/login?error=account-disabled");
   if (!["OWNER","ADMIN","PHARMACIST","CASHIER","ACCOUNTANT"].includes(user.role)) redirect("/");
-  return <CashClient />;
+  return <AppNavigation><CashClient /></AppNavigation>;
 }
