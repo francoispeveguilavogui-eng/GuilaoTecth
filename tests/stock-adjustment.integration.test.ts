@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
+import { after, afterEach, beforeEach, test } from "node:test";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { applyStockAdjustment, StockAdjustmentError } from "../src/lib/stock-adjustment";
 
@@ -118,7 +118,7 @@ test("deux sorties simultanées ne peuvent jamais rendre le lot négatif", async
 
 test("les quantités d'ajustement conservent la précision de trois décimales", async () => {
   const batch = await createBatch("1.000");
-  await assert.rejects(adjust(batch.id, 0.0001), (error: unknown) => error instanceof Error);
+  await assert.rejects(adjust(batch.id, 0.0001), (error: unknown) =>\n    error instanceof StockAdjustmentError && error.code === "INVALID_QUANTITY");
   const stored = await prisma.productBatch.findUniqueOrThrow({ where: { id: batch.id } });
   assert.equal(stored.quantity.toString(), "1");
 });
