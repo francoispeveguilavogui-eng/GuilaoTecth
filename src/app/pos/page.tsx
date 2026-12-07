@@ -11,5 +11,5 @@ export default async function PosPage() {
   const banIsActive = Boolean(user?.banned && (!user.banExpires || user.banExpires.getTime() > Date.now()));
   if (!user || !user.isActive || banIsActive) redirect("/login?error=account-disabled");
   if (!["OWNER","ADMIN","PHARMACIST","CASHIER"].includes(user.role)) redirect("/");
-  return <PosClient />;
+  return <AppNavigation><PosClient /></AppNavigation>;
 }
