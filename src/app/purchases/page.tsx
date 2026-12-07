@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import AppNavigation from "@/components/app-navigation";
 import PurchasesClient from "./purchases-client";
 
 export default async function PurchasesPage(){
@@ -9,5 +10,5 @@ export default async function PurchasesPage(){
  const user=await prisma.user.findUnique({where:{id:session.user.id},select:{role:true,isActive:true,banned:true,banExpires:true}});
  const banIsActive=Boolean(user?.banned&&(!user.banExpires||user.banExpires.getTime()>Date.now()));
  if(!user||!user.isActive||banIsActive||!["OWNER","ADMIN","PHARMACIST","STOCK_MANAGER"].includes(user.role))redirect("/");
- return <PurchasesClient/>;
+ return <AppNavigation><PurchasesClient /></AppNavigation>;
 }
