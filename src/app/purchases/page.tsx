@@ -9,5 +9,5 @@ export default async function PurchasesPage(){
  const user=await prisma.user.findUnique({where:{id:session.user.id},select:{role:true,isActive:true,banned:true,banExpires:true}});
  const banIsActive=Boolean(user?.banned&&(!user.banExpires||user.banExpires.getTime()>Date.now()));
  if(!user||!user.isActive||banIsActive||!["OWNER","ADMIN","PHARMACIST","STOCK_MANAGER"].includes(user.role))redirect("/");
- return <PurchasesClient/>;
+ return <AppNavigation><PurchasesClient /></AppNavigation>;
 }
