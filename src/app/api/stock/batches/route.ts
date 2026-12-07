@@ -5,6 +5,8 @@ import { requireRole, type AppRole } from "@/lib/require-role";
 
 const staff: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST", "CASHIER", "STOCK_MANAGER", "ACCOUNTANT"];
 const managers: AppRole[] = ["OWNER", "ADMIN", "PHARMACIST", "STOCK_MANAGER"];
+const MAX_QUANTITY = new Prisma.Decimal("99999999999.999");
+const MAX_MONEY = new Prisma.Decimal("999999999999.99");
 
 export async function GET(request: Request) {
   const access = await requireRole(staff);
@@ -47,16 +49,16 @@ export async function POST(request: Request) {
   const quantity = body.quantity;
   const purchaseCost = body.purchaseCost;
   const expiryDate = body.expiryDate ? new Date(String(body.expiryDate)) : null;
-  if (!productId || !batchNumber || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 ||
+  if (!productId || !batchNumber || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || quantity > MAX_QUANTITY.toNumber() ||
       Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001 ||
-      typeof purchaseCost !== "number" || !Number.isFinite(purchaseCost) || purchaseCost < 0 ||
+      typeof purchaseCost !== "number" || !Number.isFinite(purchaseCost) || purchaseCost < 0 || purchaseCost > MAX_MONEY.toNumber() ||
       (expiryDate && Number.isNaN(expiryDate.getTime()))) {
     return NextResponse.json({ error: "Produit, lot, quantité et coût valides sont requis." }, { status: 400 });
   }
   const settings = await prisma.appSettings.findUnique({ where: { id: "main" }, select: { currencyDigits: true } });
   if (!settings) return NextResponse.json({ error: "Paramètres de monnaie indisponibles." }, { status: 503 });
   const factor = 10 ** settings.currencyDigits;
-  if (Math.abs(purchaseCost * factor - Math.round(purchaseCost * factor)) > 0.000001) {
+  if (!Number.isSafeInteger(Math.round(purchaseCost * factor)) || Math.abs(purchaseCost * factor - Math.round(purchaseCost * factor)) > 0.000001) {
     return NextResponse.json({ error: "Le coût d’achat doit respecter la précision de la monnaie configurée." }, { status: 400 });
   }
   const product = await prisma.product.findUnique({ where: { id: productId } });
