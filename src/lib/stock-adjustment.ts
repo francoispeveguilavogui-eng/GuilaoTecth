@@ -15,7 +15,12 @@ export async function applyStockAdjustment(
   input: { batchId: string; quantity: number; reason: StockAdjustmentReason; note?: string },
   actorId: string,
 ) {
-  if (!Number.isFinite(input.quantity) || input.quantity <= 0 || input.quantity > 99999999999.999 ||\n      Math.abs(input.quantity * 1000 - Math.round(input.quantity * 1000)) > 0.000001) {\n    throw new StockAdjustmentError("INVALID_QUANTITY");\n  }\n\n  const rows = await tx.$queryRaw<Array<{
+  if (!Number.isFinite(input.quantity) || input.quantity <= 0 || input.quantity > 99999999999.999 ||
+      Math.abs(input.quantity * 1000 - Math.round(input.quantity * 1000)) > 0.000001) {
+    throw new StockAdjustmentError("INVALID_QUANTITY");
+  }
+
+  const rows = await tx.$queryRaw<Array<{
     id: string;
     productId: string;
     batchNumber: string;
