@@ -44,7 +44,8 @@ export default function ProductsClient() {
     setProducts(p.items || []);
     setPages(Math.max(1, p.pages || 1));
     setTotal(p.total || 0);
-    if (!batchForm.productId && p.items?.[0]) setBatchForm(v => ({ ...v, productId: p.items[0].id }));
+    const firstProduct = p.items?.[0];
+    if (!batchForm.productId && firstProduct) setBatchForm(v => ({ ...v, productId: firstProduct.id }));
   }
 
   async function loadExtras() {
