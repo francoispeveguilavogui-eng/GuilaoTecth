@@ -41,7 +41,8 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof StockAdjustmentError) {
-      const errors: Record<StockAdjustmentError["code"], [number, string]> = {\n        INVALID_QUANTITY: [400, "La quantité doit être positive et respecter au maximum 3 décimales."],
+      const errors: Record<StockAdjustmentError["code"], [number, string]> = {
+        INVALID_QUANTITY: [400, "La quantité doit être positive et respecter au maximum 3 décimales."],
         BATCH_NOT_FOUND: [404, "Lot introuvable."],
         INSUFFICIENT_STOCK: [409, "Stock insuffisant pour cet ajustement."],
         EXPIRY_DATE_MISSING: [400, "Ce lot ne possède pas de date de péremption."],
