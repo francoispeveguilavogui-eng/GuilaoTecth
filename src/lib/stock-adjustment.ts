@@ -4,7 +4,7 @@ export const STOCK_ADJUSTMENT_REASONS = ["EXPIRY", "DAMAGE", "LOSS", "INVENTORY_
 export type StockAdjustmentReason = typeof STOCK_ADJUSTMENT_REASONS[number];
 
 export class StockAdjustmentError extends Error {
-  constructor(public readonly code: "BATCH_NOT_FOUND" | "INSUFFICIENT_STOCK" | "EXPIRY_DATE_MISSING" | "BATCH_NOT_EXPIRED") {
+  constructor(public readonly code: "INVALID_QUANTITY" | "BATCH_NOT_FOUND" | "INSUFFICIENT_STOCK" | "EXPIRY_DATE_MISSING" | "BATCH_NOT_EXPIRED") {
     super(code);
     this.name = "StockAdjustmentError";
   }
@@ -15,7 +15,7 @@ export async function applyStockAdjustment(
   input: { batchId: string; quantity: number; reason: StockAdjustmentReason; note?: string },
   actorId: string,
 ) {
-  const rows = await tx.$queryRaw<Array<{
+  if (!Number.isFinite(input.quantity) || input.quantity <= 0 || input.quantity > 99999999999.999 ||\n      Math.abs(input.quantity * 1000 - Math.round(input.quantity * 1000)) > 0.000001) {\n    throw new StockAdjustmentError("INVALID_QUANTITY");\n  }\n\n  const rows = await tx.$queryRaw<Array<{
     id: string;
     productId: string;
     batchNumber: string;
