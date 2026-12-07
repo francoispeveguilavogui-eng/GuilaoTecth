@@ -10,6 +10,9 @@ function positiveOrZero(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
+const MAX_MONEY = 999999999999.99;
+const MAX_STOCK = 99999999999.999;
+
 function matchesCurrencyPrecision(value: number, digits: number): boolean {
   const factor = 10 ** digits;
   return Math.abs(value * factor - Math.round(value * factor)) < 0.000001;
@@ -73,7 +76,7 @@ export async function POST(request: Request) {
   const sellingPrice = body.sellingPrice;
   const minimumStock = body.minimumStock ?? 0;
 
-  if (!sku || !name || !positiveOrZero(purchasePrice) || !positiveOrZero(sellingPrice) || !positiveOrZero(minimumStock) ||
+  if (!sku || !name || !positiveOrZero(purchasePrice) || !positiveOrZero(sellingPrice) || !positiveOrZero(minimumStock) || (purchasePrice as number) > MAX_MONEY || (sellingPrice as number) > MAX_MONEY || (minimumStock as number) > MAX_STOCK ||
       Math.abs((minimumStock as number) * 1000 - Math.round((minimumStock as number) * 1000)) > 0.000001) {
     return NextResponse.json({ error: "SKU, nom et prix valides sont obligatoires." }, { status: 400 });
   }
@@ -140,7 +143,7 @@ export async function PATCH(request: Request) {
   }
   for (const key of ["purchasePrice","sellingPrice","minimumStock"] as const) {
     if (body[key] !== undefined) {
-      if (typeof body[key] !== "number" || !Number.isFinite(body[key]) || body[key] < 0) return NextResponse.json({error:`Valeur invalide : ${key}.`},{status:400});
+      if (typeof body[key] !== "number" || !Number.isFinite(body[key]) || body[key] < 0 || body[key] > (key === "minimumStock" ? MAX_STOCK : MAX_MONEY)) return NextResponse.json({error:`Valeur invalide : ${key}.`},{status:400});
       data[key] = new Prisma.Decimal(body[key]);
     }
   }
